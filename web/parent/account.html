@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小暖 · 账号绑定</title>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="./parent.css" />
+</head>
+<body data-parent-page="profile">
+  <main class="screen parent-screen">
+    <header class="head"><div><h1>账号绑定</h1><p class="sub">绑定邮箱和手机号后，可用多种方式登录。</p></div></header>
+    <section class="card">
+      <div class="card-head"><span class="card-title">当前账号</span></div>
+      <div id="me" class="empty">加载中...</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><span class="card-title">绑定邮箱</span></div>
+      <form class="form" id="email-form">
+        <label class="field"><span>邮箱</span><input name="email" type="email" required /></label>
+        <label class="field"><span>邮箱密码</span><input name="password" type="password" minlength="8" required /></label>
+        <button class="btn primary block">绑定邮箱</button>
+      </form>
+    </section>
+    <section class="card">
+      <div class="card-head"><span class="card-title">绑定手机号</span></div>
+      <form class="form" id="phone-form">
+        <label class="field"><span>手机号</span><input name="phone" required /></label>
+        <label class="field"><span>验证码</span><input name="code" required maxlength="8" /></label>
+        <button class="btn" type="button" id="send-code">发送验证码</button>
+        <button class="btn primary block">绑定手机号</button>
+      </form>
+    </section>
+    <div id="parent-nav"></div>
+  </main>
+  <div class="toast" id="toast"></div>
+  <script src="./config.js"></script>
+  <script src="./shared.js"></script>
+  <script src="./nav.js"></script>
+  <script>
+    const { toast } = window.ParentShared;
+    const token = localStorage.getItem("xiaonuan_session_token") || "";
+    async function api(path, body) {
+      const res = await fetch(`/api/${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.code !== "OK") throw new Error((json.detail && json.detail.message) || "请求失败");
+      return json.data || {};
+    }
+    async function loadMe() {
+      try {
+        const data = await api("me");
+        const u = data;
+        document.getElementById("me").innerHTML = `
+          <div>用户 ID：${u.id}</div>
+          <div>邮箱：${u.email_bound ? u.email_masked : "未绑定"}</div>
+          <div>手机号：${u.phone_bound ? u.phone_masked : "未绑定"}</div>
+          <div>状态：${u.status}</div>`;
+      } catch (_) {
+        document.getElementById("me").innerHTML = '<a class="btn primary" href="../auth.html">去登录</a>';
+      }
+    }
+    document.getElementById("send-code").addEventListener("click", async () => {
+      const phone = document.querySelector("[name=phone]").value.trim();
+      if (!phone) return toast("请先填写手机号");
+      try {
+        const data = await api("auth/otp/sms/send", { phone, purpose: "bind" });
+        if (data.debug_code) document.querySelector("[name=code]").value = data.debug_code;
+        toast("验证码已发送");
+      } catch (e) { toast(e.message); }
+    });
+    document.getElementById("email-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try { await api("me/bind/email", Object.fromEntries(new FormData(event.target))); toast("邮箱已绑定"); loadMe(); }
+      catch (e) { toast(e.message); }
+    });
+    document.getElementById("phone-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try { await api("me/bind/phone", Object.fromEntries(new FormData(event.target))); toast("手机号已绑定"); loadMe(); }
+      catch (e) { toast(e.message); }
+    });
+    loadMe();
+  </script>
+</body>
+</html>

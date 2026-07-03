@@ -134,11 +134,13 @@ _voice = _container.voice
 _session_events = _container.session_events
 _jobs = _container.jobs
 _trajectory_exporter = _container.trajectory_exporter
-auth_api.bind(_account_store)
+auth_api.bind(_account_store, _usage_store, cfg)
 parent_api.bind(_memory_store, _signals, _usage_store, cfg.ark_price_per_mtoken, _character, _voice, _care)
 elder_api.bind(_memory_store, _character, _care)
 character_api.bind(_character)
 app.include_router(auth_api.router)
+app.include_router(auth_api.me_router)
+app.include_router(auth_api.admin_router)
 app.include_router(parent_api.router)
 app.include_router(elder_api.router)
 app.include_router(character_api.router)

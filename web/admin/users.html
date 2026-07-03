@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小暖 · 后台管理</title>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font-family: var(--font-main); background: #f6f7f4; color: #24302b; }
+    main { max-width: 1360px; margin: 0 auto; padding: 24px; }
+    header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 28px; letter-spacing: 0; }
+    h2 { font-size: 18px; margin-bottom: 12px; }
+    h3 { font-size: 15px; margin-bottom: 8px; }
+    .muted { color: #6e776e; font-size: 13px; line-height: 1.55; }
+    .toolbar, section { background: #fffdf8; border: 1px solid #dfe4d9; border-radius: 8px; box-shadow: 0 10px 24px rgba(31, 42, 35, .07); }
+    .toolbar { padding: 12px; margin-bottom: 14px; display: grid; grid-template-columns: minmax(280px, 1fr) auto minmax(220px, 320px) auto; gap: 10px; align-items: center; }
+    .grid { display: grid; grid-template-columns: minmax(560px, 1.15fr) minmax(420px, .85fr); gap: 14px; align-items: start; }
+    section { padding: 16px; margin-bottom: 14px; overflow: hidden; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select { height: 38px; border: 1px solid #cfd7c9; border-radius: 6px; padding: 0 10px; background: #fff; color: #24302b; font-size: 14px; min-width: 0; }
+    .wide { min-width: 260px; flex: 1 1 260px; }
+    button { height: 38px; border: 1px solid #c9d2c5; border-radius: 6px; padding: 0 12px; cursor: pointer; background: #eef3eb; color: #24302b; font-size: 14px; white-space: nowrap; }
+    button.primary { background: #1f392d; border-color: #1f392d; color: #fffdf8; }
+    button.warn { background: #fff0e6; border-color: #f1c2a4; color: #8a3d12; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e7eadf; vertical-align: top; word-break: break-word; }
+    th { color: #667163; font-weight: 700; background: #fafaf4; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; background: #edf4ea; color: #31513e; font-size: 12px; }
+    .pill.off { background: #f4ece8; color: #7a4026; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .metric { border: 1px solid #e3e7dd; border-radius: 8px; padding: 10px; background: #fbfcf7; }
+    .metric strong { display: block; font-size: 22px; margin-top: 6px; }
+    .notice { min-height: 22px; color: #7a4026; font-size: 13px; margin-top: 8px; }
+    @media (max-width: 980px) {
+      main { padding: 14px; }
+      header, .grid, .toolbar { display: block; }
+      .toolbar > * { width: 100%; margin-bottom: 8px; }
+      .split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>后台管理</h1>
+        <p class="muted">管理家属账号、老人绑定关系、账号数据、token 用量和 API 配置。</p>
+      </div>
+      <button class="primary" onclick="loadAll()">刷新全部</button>
+    </header>
+
+    <div class="toolbar">
+      <input id="token" placeholder="Bearer access token，默认读取本机登录态" />
+      <button onclick="saveToken()">保存 Token</button>
+      <input id="identity" placeholder="按邮箱或手机号查询账户" />
+      <button onclick="searchIdentity()">查询</button>
+    </div>
+
+    <div class="grid">
+      <div>
+        <section>
+          <h2>用户列表</h2>
+          <div id="users"></div>
+        </section>
+
+        <section>
+          <h2>家属与老人绑定</h2>
+          <div class="row" style="margin-bottom:12px">
+            <input id="bindUserId" placeholder="用户 ID" style="width:110px" />
+            <input id="bindElderId" placeholder="老人 ID，例如 elder-001" class="wide" />
+            <input id="bindFamilyId" placeholder="家庭 ID" value="family-default" class="wide" />
+            <select id="bindRole">
+              <option value="parent">家属</option>
+              <option value="elder">老人</option>
+            </select>
+            <button class="primary" onclick="bindUser()">绑定</button>
+          </div>
+          <div id="bindings"></div>
+        </section>
+      </div>
+
+      <div>
+        <section>
+          <h2>账号数据</h2>
+          <p id="selectedUserHint" class="muted">从用户列表选择一个账号查看绑定关系、余额与 token 用量。</p>
+          <div id="userData" style="margin-top:12px"></div>
+        </section>
+
+        <section>
+          <h2>API 配置</h2>
+          <div id="runtimeConfig"></div>
+          <div class="row" style="margin:12px 0">
+            <select id="apiProvider">
+              <option value="ark">Ark 文本模型</option>
+              <option value="volc">火山语音</option>
+              <option value="openai">OpenAI</option>
+              <option value="custom">自定义</option>
+            </select>
+            <input id="apiName" placeholder="配置名称" class="wide" />
+            <input id="apiBaseUrl" placeholder="Base URL" class="wide" />
+            <input id="apiModel" placeholder="模型 / 资源 ID" class="wide" />
+            <input id="apiSecretRef" placeholder="密钥引用，例如 ARK_API_KEY" class="wide" />
+            <label class="muted"><input id="apiActivate" type="checkbox" /> 设为当前</label>
+            <button class="primary" onclick="createApiConfig()">新增配置</button>
+          </div>
+          <div id="apiConfigs"></div>
+          <p class="muted">当前版本会持久化配置与切换记录；运行中的模型客户端仍以服务启动时的环境变量为准。</p>
+        </section>
+      </div>
+    </div>
+
+    <section>
+      <h2>登录日志</h2>
+      <div id="logs"></div>
+    </section>
+
+    <section>
+      <h2>验证码发送记录</h2>
+      <div id="codes"></div>
+    </section>
+
+    <p id="notice" class="notice"></p>
+  </main>
+
+  <script>
+    const tokenInput = document.getElementById("token");
+    tokenInput.value = localStorage.getItem("xiaonuan_session_token") || "";
+
+    function token() { return tokenInput.value.trim(); }
+    function saveToken() {
+      localStorage.setItem("xiaonuan_session_token", token());
+      notice("Token 已保存");
+    }
+    function notice(msg) { document.getElementById("notice").textContent = msg || ""; }
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[s]));
+    }
+    function time(value) {
+      if (!value) return "";
+      return new Date(Number(value) * 1000).toLocaleString();
+    }
+    async function api(path, options = {}) {
+      const res = await fetch(`/api/admin/${path}`, {
+        ...options,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}`, ...(options.headers || {}) },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || (json.code && json.code !== "OK")) {
+        const detail = json.detail || {};
+        throw new Error(detail.message || json.message || "请求失败");
+      }
+      return json.data || {};
+    }
+    function table(rows, cols, actionFn) {
+      if (!rows || !rows.length) return "<p class='muted'>暂无数据</p>";
+      return `<table><thead><tr>${cols.map(c => `<th style="width:${c[2] || "auto"}">${c[1]}</th>`).join("")}<th style="width:150px">操作</th></tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${formatCell(c[0], r[c[0]])}</td>`).join("")}<td>${actionFn ? actionFn(r) : ""}</td></tr>`).join("")}</tbody></table>`;
+    }
+    function formatCell(key, value) {
+      if (key.endsWith("_at") || key === "created_at" || key === "updated_at") return esc(time(value));
+      if (key === "status") return value === "active" ? "<span class='pill'>active</span>" : `<span class='pill off'>${esc(value)}</span>`;
+      if (key === "is_active" || key === "enabled") return Number(value) ? "<span class='pill'>是</span>" : "<span class='pill off'>否</span>";
+      return esc(value);
+    }
+
+    async function loadAll() {
+      try {
+        notice("");
+        await Promise.all([loadUsers(), loadBindings(), loadLogs(), loadCodes(), loadApiConfigs()]);
+      } catch (e) {
+        notice(e.message);
+      }
+    }
+    async function loadUsers() {
+      const data = await api("users?limit=100");
+      document.getElementById("users").innerHTML = table(
+        data.items || [],
+        [["id","ID","56px"],["email_masked","邮箱"],["phone_masked","手机号"],["register_source","来源","70px"],["status","状态","80px"],["created_at","创建时间","140px"]],
+        r => `<div class="actions"><button onclick="viewUser(${Number(r.id)})">查看</button><button class="warn" onclick="setStatus(${Number(r.id)},'disabled')">禁用</button><button onclick="setStatus(${Number(r.id)},'active')">解禁</button></div>`
+      );
+    }
+    async function loadBindings() {
+      const data = await api("bindings");
+      document.getElementById("bindings").innerHTML = table(
+        data.items || [],
+        [["id","ID","48px"],["user_id","用户","56px"],["email_masked","邮箱"],["phone_masked","手机号"],["elder_id","老人 ID"],["role","角色","56px"],["family_id","家庭"],["created_at","绑定时间","140px"]],
+        r => `<div class="actions"><button onclick="viewUser(${Number(r.user_id)})">账号</button><button class="warn" onclick="unbindUser(${Number(r.id)})">解绑</button></div>`
+      );
+    }
+    async function loadLogs() {
+      const data = await api("login-logs?limit=80");
+      document.getElementById("logs").innerHTML = table(data.items || [], [["identifier_masked","账号"],["provider","方式","70px"],["success","成功","56px"],["fail_reason","失败原因"],["ip","IP"],["created_at","时间","150px"]]);
+    }
+    async function loadCodes() {
+      const data = await api("verification-codes?limit=80");
+      document.getElementById("codes").innerHTML = table(data.items || [], [["target","目标"],["purpose","用途","90px"],["attempts","尝试","56px"],["consumed_at","使用时间","150px"],["ip","IP"],["created_at","发送时间","150px"]]);
+    }
+    async function loadApiConfigs() {
+      const data = await api("api-configs");
+      const runtime = data.runtime || {};
+      document.getElementById("runtimeConfig").innerHTML = `
+        <div class="split">
+          <div class="metric"><span class="muted">当前文本模型</span><strong>${esc(runtime.ark?.text_model || "未配置")}</strong><span class="${runtime.ark?.enabled ? "pill" : "pill off"}">${runtime.ark?.enabled ? "Ark 可用" : "Ark 未启用"}</span></div>
+          <div class="metric"><span class="muted">当前语音引擎</span><strong>${esc(runtime.engine || "unknown")}</strong><span class="${runtime.volc?.ready ? "pill" : "pill off"}">${runtime.volc?.ready ? "语音凭证就绪" : "语音凭证未就绪"}</span></div>
+        </div>`;
+      document.getElementById("apiConfigs").innerHTML = table(
+        data.items || [],
+        [["id","ID","48px"],["provider","类型","70px"],["display_name","名称"],["base_url","Base URL"],["model","模型"],["secret_ref","密钥引用"],["enabled","启用","58px"],["is_active","当前","58px"]],
+        r => `<button onclick="activateApiConfig(${Number(r.id)})" ${Number(r.enabled) ? "" : "disabled"}>切换</button>`
+      );
+    }
+
+    async function viewUser(id) {
+      const data = await api(`users/${id}/data`);
+      document.getElementById("selectedUserHint").textContent = `当前查看用户 ID：${id}`;
+      document.getElementById("bindUserId").value = id;
+      const usage = data.usage || [];
+      const totalTokens = usage.reduce((sum, item) => sum + Number(item.summary?.total_tokens || 0), 0);
+      const totalCalls = usage.reduce((sum, item) => sum + Number(item.summary?.calls || 0), 0);
+      const bindingHtml = table(data.bindings || [], [["id","关系","48px"],["elder_id","老人 ID"],["family_id","家庭"],["role","角色","60px"],["created_at","时间","140px"]]);
+      const usageRows = usage.flatMap(item => (item.recent || []).map(r => ({ elder_id: item.elder_id, ...r })));
+      document.getElementById("userData").innerHTML = `
+        <div class="split">
+          <div class="metric"><span class="muted">Token 总量</span><strong>${totalTokens}</strong></div>
+          <div class="metric"><span class="muted">调用次数</span><strong>${totalCalls}</strong></div>
+        </div>
+        <h3 style="margin-top:12px">绑定关系</h3>${bindingHtml}
+        <h3 style="margin-top:12px">最近用量</h3>${table(usageRows, [["elder_id","老人 ID"],["scene","场景"],["model","模型"],["total_tokens","Token"],["created_at","时间","150px"]])}`;
+    }
+    async function setStatus(id, status) {
+      await api(`users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await loadUsers();
+      notice("账号状态已更新");
+    }
+    async function bindUser() {
+      const body = {
+        userId: Number(document.getElementById("bindUserId").value),
+        elderId: document.getElementById("bindElderId").value.trim(),
+        familyId: document.getElementById("bindFamilyId").value.trim() || "family-default",
+        role: document.getElementById("bindRole").value,
+      };
+      if (!body.userId || !body.elderId) return notice("请填写用户 ID 和老人 ID");
+      await api("bindings", { method: "POST", body: JSON.stringify(body) });
+      await loadBindings();
+      await viewUser(body.userId);
+      notice("绑定成功");
+    }
+    async function unbindUser(id) {
+      await api(`bindings/${id}`, { method: "DELETE" });
+      await loadBindings();
+      notice("已解绑");
+    }
+    async function searchIdentity() {
+      const identifier = document.getElementById("identity").value.trim();
+      if (!identifier) return;
+      const data = await api("users/search-identity", { method: "POST", body: JSON.stringify({ identifier }) });
+      if (!data.user) return notice("未找到对应账户");
+      await viewUser(Number(data.user.id));
+      notice(`找到用户 ID：${data.user.id}`);
+    }
+    async function createApiConfig() {
+      const body = {
+        provider: document.getElementById("apiProvider").value,
+        displayName: document.getElementById("apiName").value.trim(),
+        baseUrl: document.getElementById("apiBaseUrl").value.trim(),
+        model: document.getElementById("apiModel").value.trim(),
+        secretRef: document.getElementById("apiSecretRef").value.trim(),
+        enabled: true,
+        activate: document.getElementById("apiActivate").checked,
+      };
+      if (!body.displayName) return notice("请填写配置名称");
+      await api("api-configs", { method: "POST", body: JSON.stringify(body) });
+      await loadApiConfigs();
+      notice("API 配置已保存");
+    }
+    async function activateApiConfig(id) {
+      await api(`api-configs/${id}/activate`, { method: "POST" });
+      await loadApiConfigs();
+      notice("API 配置已切换");
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

@@ -50,6 +50,8 @@ class FamilyAuthMiddleware(BaseHTTPMiddleware):
             return False
         bearer = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
         token = bearer or request.query_params.get("session_token", "")
+        if request.url.path.startswith(("/api/me", "/api/admin")):
+            return await self._accounts.session(token) is not None
         elder_id, role = _route_requirement(request.url.path)
         if not elder_id or not role:
             return False

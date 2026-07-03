@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小暖 · 登录注册</title>
+  <link rel="stylesheet" href="./shared/theme.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--color-bg);
+      color: var(--color-ink);
+      font-family: var(--font-main);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .auth-shell {
+      width: 100%;
+      max-width: 440px;
+    }
+    .brand {
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 30px;
+      line-height: 1.2;
+      font-weight: var(--fw-heavy);
+    }
+    .sub {
+      margin: 8px 0 0;
+      color: var(--color-sub);
+      line-height: 1.55;
+      font-size: 15px;
+    }
+    .panel {
+      background: var(--color-card);
+      border: 1px solid rgba(138,129,117,.18);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: var(--shadow-soft);
+    }
+    .mode-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .mode-title {
+      font-size: 18px;
+      font-weight: var(--fw-heavy);
+    }
+    .pill {
+      flex: none;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--color-tint);
+      color: var(--color-sub);
+      font-size: 13px;
+    }
+    .form {
+      display: grid;
+      gap: 14px;
+    }
+    label {
+      display: grid;
+      gap: 7px;
+      font-size: 14px;
+      color: var(--color-sub);
+      font-weight: var(--fw-mid);
+    }
+    input {
+      width: 100%;
+      min-height: 46px;
+      border: 2px solid var(--color-tint);
+      border-radius: 13px;
+      padding: 11px 12px;
+      background: var(--color-bg-alt);
+      color: var(--color-ink);
+      font: inherit;
+      outline: none;
+    }
+    input:focus {
+      border-color: rgba(78,141,110,.5);
+      background: var(--color-card);
+    }
+    .otp-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 118px;
+      gap: 8px;
+    }
+    .btn {
+      border: 0;
+      min-height: 44px;
+      border-radius: 13px;
+      padding: 10px 14px;
+      background: var(--color-tint);
+      color: var(--color-ink);
+      cursor: pointer;
+      font: inherit;
+      font-weight: var(--fw-mid);
+    }
+    .btn.primary {
+      width: 100%;
+      background: var(--color-ink);
+      color: var(--color-card);
+    }
+    .btn:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+    .link-btn {
+      border: 0;
+      background: transparent;
+      color: var(--color-accent);
+      padding: 0;
+      cursor: pointer;
+      font: inherit;
+      font-weight: var(--fw-mid);
+    }
+    .error {
+      display: none;
+      border-radius: 13px;
+      padding: 10px 12px;
+      background: rgba(194,70,45,.12);
+      color: var(--color-danger);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .helper {
+      color: var(--color-sub);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .switch {
+      text-align: center;
+      margin-top: 14px;
+      color: var(--color-sub);
+      font-size: 14px;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="brand">
+      <h1>登录小暖</h1>
+      <p class="sub">邮箱和手机号选一个填写即可。邮箱使用密码，手机号使用验证码。</p>
+    </section>
+
+    <section class="panel">
+      <div class="mode-line">
+        <div class="mode-title" id="mode-title">输入账号</div>
+        <span class="pill" id="account-kind">邮箱或手机号</span>
+      </div>
+
+      <div id="error" class="error"></div>
+
+      <form class="form" id="auth-form">
+        <label>
+          邮箱或手机号
+          <input id="account" name="account" autocomplete="username" placeholder="you@example.com 或 13800138000" required />
+        </label>
+
+        <div id="email-area" class="hidden">
+          <label>
+            密码
+            <input id="password" name="password" type="password" autocomplete="current-password" minlength="8" placeholder="至少 8 位" />
+          </label>
+          <label id="name-row" class="hidden">
+            昵称
+            <input id="display-name" name="displayName" maxlength="80" placeholder="家人昵称，可不填" />
+          </label>
+        </div>
+
+        <div id="phone-area" class="hidden">
+          <label>
+            验证码
+            <div class="otp-row">
+              <input id="code" name="code" inputmode="numeric" maxlength="8" placeholder="6 位验证码" />
+              <button class="btn" type="button" id="send-code">发送验证码</button>
+            </div>
+          </label>
+        </div>
+
+        <button class="btn primary" type="submit" id="submit-btn">继续</button>
+      </form>
+
+      <p class="switch" id="email-switch" hidden>
+        <span id="switch-text">没有邮箱账号？</span>
+        <button class="link-btn" type="button" id="switch-mode">创建账号</button>
+      </p>
+
+      <p class="helper" id="helper">填写一个邮箱或手机号后，小暖会自动选择合适的登录方式。</p>
+    </section>
+  </main>
+
+  <script>
+    const account = document.getElementById("account");
+    const emailArea = document.getElementById("email-area");
+    const phoneArea = document.getElementById("phone-area");
+    const nameRow = document.getElementById("name-row");
+    const kind = document.getElementById("account-kind");
+    const title = document.getElementById("mode-title");
+    const helper = document.getElementById("helper");
+    const submitBtn = document.getElementById("submit-btn");
+    const errorBox = document.getElementById("error");
+    const emailSwitch = document.getElementById("email-switch");
+    const switchText = document.getElementById("switch-text");
+    const switchMode = document.getElementById("switch-mode");
+    const sendCode = document.getElementById("send-code");
+    let emailRegister = false;
+    let countdown = 0;
+    let timer = null;
+
+    function isEmail(value) {
+      return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+    }
+    function isPhone(value) {
+      return /^\+?\d[\d\s\-()]{7,20}$/.test(value);
+    }
+    function showError(message) {
+      errorBox.textContent = message || "";
+      errorBox.style.display = message ? "block" : "none";
+    }
+    function accountType() {
+      const value = account.value.trim();
+      if (isEmail(value)) return "email";
+      if (isPhone(value)) return "phone";
+      return "unknown";
+    }
+    function render() {
+      const type = accountType();
+      showError("");
+      emailArea.classList.toggle("hidden", type !== "email");
+      phoneArea.classList.toggle("hidden", type !== "phone");
+      emailSwitch.hidden = type !== "email";
+      nameRow.classList.toggle("hidden", !emailRegister);
+      if (type === "email") {
+        kind.textContent = "邮箱";
+        title.textContent = emailRegister ? "邮箱注册" : "邮箱登录";
+        submitBtn.textContent = emailRegister ? "注册并登录" : "登录";
+        helper.textContent = emailRegister ? "只需要邮箱和密码即可创建账号；手机号之后可在账号绑定页补充。" : "邮箱账号使用密码登录。";
+        switchText.textContent = emailRegister ? "已有邮箱账号？" : "没有邮箱账号？";
+        switchMode.textContent = emailRegister ? "去登录" : "创建账号";
+      } else if (type === "phone") {
+        kind.textContent = "手机号";
+        title.textContent = "手机号验证码登录";
+        submitBtn.textContent = "登录 / 注册";
+        helper.textContent = "手机号验证码登录是注册登录一体化：未注册手机号会自动创建账号。";
+      } else {
+        kind.textContent = "邮箱或手机号";
+        title.textContent = "输入账号";
+        submitBtn.textContent = "继续";
+        helper.textContent = "填写一个邮箱或手机号后，小暖会自动选择合适的登录方式。";
+      }
+    }
+    async function api(path, body) {
+      const res = await fetch(`/api/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.code !== "OK") {
+        const detail = json.detail || {};
+        throw new Error(detail.message || json.message || "请求失败");
+      }
+      return json.data || {};
+    }
+    function saveLogin(data) {
+      localStorage.setItem("xiaonuan_session_token", data.accessToken || data.token);
+      localStorage.setItem("xiaonuan_refresh_token", data.refreshToken || "");
+      localStorage.setItem("xiaonuan_account_role", "parent");
+      location.href = "./parent/";
+    }
+
+    account.addEventListener("input", () => {
+      emailRegister = false;
+      render();
+    });
+    switchMode.addEventListener("click", () => {
+      emailRegister = !emailRegister;
+      render();
+    });
+    sendCode.addEventListener("click", async () => {
+      const phone = account.value.trim();
+      if (accountType() !== "phone") return showError("请填写手机号");
+      try {
+        const data = await api("auth/otp/sms/send", { phone, purpose: "login" });
+        if (data.debug_code) document.getElementById("code").value = data.debug_code;
+        countdown = data.cooldownSeconds || 60;
+        clearInterval(timer);
+        timer = setInterval(() => {
+          if (countdown > 0) {
+            sendCode.textContent = `${countdown--}s`;
+            sendCode.disabled = true;
+          } else {
+            sendCode.textContent = "发送验证码";
+            sendCode.disabled = false;
+            clearInterval(timer);
+          }
+        }, 1000);
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+    document.getElementById("auth-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const type = accountType();
+      const value = account.value.trim();
+      showError("");
+      try {
+        if (type === "email") {
+          const password = document.getElementById("password").value;
+          if (!password) return showError("请填写密码");
+          const payload = { email: value, password };
+          if (emailRegister) {
+            payload.displayName = document.getElementById("display-name").value.trim();
+            saveLogin(await api("auth/register/email", payload));
+          } else {
+            saveLogin(await api("auth/login/email", payload));
+          }
+        } else if (type === "phone") {
+          const code = document.getElementById("code").value.trim();
+          if (!code) return showError("请填写验证码");
+          saveLogin(await api("auth/login/phone-otp", { phone: value, code }));
+        } else {
+          showError("请填写有效的邮箱或手机号");
+        }
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+    render();
+  </script>
+</body>
+</html>
