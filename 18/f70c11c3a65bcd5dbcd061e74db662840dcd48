@@ -1,0 +1,27 @@
+backend/auth.py
+  s_e7f299ffa69e94::t_9907f3aa95178a 53-54
+docs/邮箱手机号登录注册与账号体系方案.md
+  s_e7f299ffa69e94::t_54c2dfd573e0e9 1-957
+web/index.html
+  s_e7f299ffa69e94::t_babe2cb51089a5 106
+web/parent/account.html
+  s_e7f299ffa69e94::t_3a984c71b504eb 1-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.5",
+  "base_commit_sha": "18f70c11c3a65bcd5dbcd061e74db662840dcd48",
+  "prompts": {},
+  "sessions": {
+    "s_e7f299ffa69e94": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f20ff-e162-7383-9805-126fe441d8f0",
+        "model": "unknown"
+      },
+      "human_author": "AY-kkk <AY-kkk@users.noreply.github.com>"
+    }
+  },
+  "attestation_metadata": {},
+  "remote_transcripts": {}
+}
