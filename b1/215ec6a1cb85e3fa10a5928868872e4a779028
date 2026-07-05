@@ -1,0 +1,33 @@
+web/admin/users.html
+  s_e7f299ffa69e94::t_08e8563d07459c 8,39,45,57-60,97-103,142,146,173-174,197-198,206-207,212,216,229-230,241,249
+web/assets/illustrations/README.md
+  s_e7f299ffa69e94::t_d45f0dae52590d 1-23
+web/parent/characters.html
+  s_e7f299ffa69e94::t_da3b7fde798ead 9,25-28,62,74,81,90-91,110,166
+web/parent/parent.css
+  s_e7f299ffa69e94::t_2b96bb2f321e38 323-324,327-329
+web/parent/wallet.html
+  s_e7f299ffa69e94::t_cbe98e9bef5651 9,53,66,91,104
+web/shared/illustrations.css
+  s_e7f299ffa69e94::t_e4aedbc8bed28b 1-71
+web/shared/illustrations.js
+  s_e7f299ffa69e94::t_0715726a83551d 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.5",
+  "base_commit_sha": "b1215ec6a1cb85e3fa10a5928868872e4a779028",
+  "prompts": {},
+  "sessions": {
+    "s_e7f299ffa69e94": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f20ff-e162-7383-9805-126fe441d8f0",
+        "model": "unknown"
+      },
+      "human_author": "AY-kkk <AY-kkk@users.noreply.github.com>"
+    }
+  },
+  "attestation_metadata": {},
+  "remote_transcripts": {}
+}
