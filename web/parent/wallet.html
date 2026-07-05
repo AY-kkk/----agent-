@@ -6,6 +6,7 @@
   <title>小暖 · 充值</title>
   <link rel="stylesheet" href="../shared/theme.css" />
   <link rel="stylesheet" href="../shared/mascot.css" />
+  <link rel="stylesheet" href="../shared/illustrations.css" />
   <link rel="stylesheet" href="./parent.css" />
 </head>
 <body data-parent-page="wallet">
@@ -49,6 +50,7 @@
 
   <script src="./config.js"></script>
   <script src="../shared/splash.js"></script>
+  <script src="../shared/illustrations.js" data-base="../assets/illustrations/"></script>
   <script src="./shared.js"></script>
   <script src="./nav.js"></script>
   <script>
@@ -61,6 +63,7 @@
       formatTime,
       yuan,
     } = window.ParentShared;
+    const Art = window.XiaoNuanIllustrations;
 
     async function loadWallet() {
       const summary = document.getElementById("wallet-summary");
@@ -85,7 +88,7 @@
     function renderRules(rules) {
       const rulesBox = document.getElementById("billing-rules");
       if (!rules.length) {
-        rulesBox.innerHTML = '<div class="empty">暂无计费说明。</div>';
+        rulesBox.innerHTML = Art.empty("apiUsage", "暂无计费说明", "配置计费规则后会显示在这里。", "is-parent");
         return;
       }
       rulesBox.innerHTML = rules.map((rule) => `
@@ -98,7 +101,7 @@
     function renderTransactions(transactions) {
       const txBox = document.getElementById("transactions");
       if (!transactions.length) {
-        txBox.innerHTML = '<div class="empty">暂无充值记录。</div>';
+        txBox.innerHTML = Art.empty("apiUsage", "暂无充值记录", "充值完成后会显示到账记录。", "is-parent");
         return;
       }
       txBox.innerHTML = transactions.map((item) => `

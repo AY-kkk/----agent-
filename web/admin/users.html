@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>小暖 · 后台管理</title>
   <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="../shared/illustrations.css" />
   <style>
     :root { color-scheme: light; }
     body { margin: 0; font-family: var(--font-main); background: #f6f7f4; color: #24302b; }
@@ -35,11 +36,13 @@
     .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .metric { border: 1px solid #e3e7dd; border-radius: 8px; padding: 10px; background: #fbfcf7; }
     .metric strong { display: block; font-size: 22px; margin-top: 6px; }
+    .header-side { display: flex; align-items: center; gap: 12px; }
     .notice { min-height: 22px; color: #7a4026; font-size: 13px; margin-top: 8px; }
     @media (max-width: 980px) {
       main { padding: 14px; }
       header, .grid, .toolbar { display: block; }
       .toolbar > * { width: 100%; margin-bottom: 8px; }
+      .header-side { margin-top: 12px; justify-content: space-between; }
       .split { grid-template-columns: 1fr; }
     }
   </style>
@@ -51,7 +54,10 @@
         <h1>后台管理</h1>
         <p class="muted">管理家属账号、老人绑定关系、账号数据、token 用量和 API 配置。</p>
       </div>
-      <button class="primary" onclick="loadAll()">刷新全部</button>
+      <div class="header-side">
+        <div class="xn-header-art" aria-hidden="true"><img src="../assets/illustrations/companion-mascot.jpg" alt="" /></div>
+        <button class="primary" onclick="loadAll()">刷新全部</button>
+      </div>
     </header>
 
     <div class="toolbar">
@@ -88,7 +94,13 @@
         <section>
           <h2>账号数据</h2>
           <p id="selectedUserHint" class="muted">从用户列表选择一个账号查看绑定关系、余额与 token 用量。</p>
-          <div id="userData" style="margin-top:12px"></div>
+          <div id="userData" style="margin-top:12px">
+            <div class="xn-empty-art">
+              <img src="../assets/illustrations/empty-api-usage.jpg" alt="等待选择账号" />
+              <strong>等待选择账号</strong>
+              <span>选择用户后查看绑定关系、余额与 token 用量。</span>
+            </div>
+          </div>
         </section>
 
         <section>
@@ -127,9 +139,11 @@
     <p id="notice" class="notice"></p>
   </main>
 
+  <script src="../shared/illustrations.js" data-base="../assets/illustrations/"></script>
   <script>
     const tokenInput = document.getElementById("token");
     tokenInput.value = localStorage.getItem("xiaonuan_session_token") || "";
+    const Art = window.XiaoNuanIllustrations;
 
     function token() { return tokenInput.value.trim(); }
     function saveToken() {
@@ -156,8 +170,8 @@
       }
       return json.data || {};
     }
-    function table(rows, cols, actionFn) {
-      if (!rows || !rows.length) return "<p class='muted'>暂无数据</p>";
+    function table(rows, cols, actionFn, emptyHtml) {
+      if (!rows || !rows.length) return emptyHtml || "<p class='muted'>暂无数据</p>";
       return `<table><thead><tr>${cols.map(c => `<th style="width:${c[2] || "auto"}">${c[1]}</th>`).join("")}<th style="width:150px">操作</th></tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${formatCell(c[0], r[c[0]])}</td>`).join("")}<td>${actionFn ? actionFn(r) : ""}</td></tr>`).join("")}</tbody></table>`;
     }
     function formatCell(key, value) {
@@ -180,7 +194,8 @@
       document.getElementById("users").innerHTML = table(
         data.items || [],
         [["id","ID","56px"],["email_masked","邮箱"],["phone_masked","手机号"],["register_source","来源","70px"],["status","状态","80px"],["created_at","创建时间","140px"]],
-        r => `<div class="actions"><button onclick="viewUser(${Number(r.id)})">查看</button><button class="warn" onclick="setStatus(${Number(r.id)},'disabled')">禁用</button><button onclick="setStatus(${Number(r.id)},'active')">解禁</button></div>`
+        r => `<div class="actions"><button onclick="viewUser(${Number(r.id)})">查看</button><button class="warn" onclick="setStatus(${Number(r.id)},'disabled')">禁用</button><button onclick="setStatus(${Number(r.id)},'active')">解禁</button></div>`,
+        Art.empty("mascot", "暂无用户", "新用户注册后会显示在这里。")
       );
     }
     async function loadBindings() {
@@ -188,16 +203,17 @@
       document.getElementById("bindings").innerHTML = table(
         data.items || [],
         [["id","ID","48px"],["user_id","用户","56px"],["email_masked","邮箱"],["phone_masked","手机号"],["elder_id","老人 ID"],["role","角色","56px"],["family_id","家庭"],["created_at","绑定时间","140px"]],
-        r => `<div class="actions"><button onclick="viewUser(${Number(r.user_id)})">账号</button><button class="warn" onclick="unbindUser(${Number(r.id)})">解绑</button></div>`
+        r => `<div class="actions"><button onclick="viewUser(${Number(r.user_id)})">账号</button><button class="warn" onclick="unbindUser(${Number(r.id)})">解绑</button></div>`,
+        Art.empty("roles", "暂无绑定关系", "绑定家属账号和老人 ID 后会显示在这里。")
       );
     }
     async function loadLogs() {
       const data = await api("login-logs?limit=80");
-      document.getElementById("logs").innerHTML = table(data.items || [], [["identifier_masked","账号"],["provider","方式","70px"],["success","成功","56px"],["fail_reason","失败原因"],["ip","IP"],["created_at","时间","150px"]]);
+      document.getElementById("logs").innerHTML = table(data.items || [], [["identifier_masked","账号"],["provider","方式","70px"],["success","成功","56px"],["fail_reason","失败原因"],["ip","IP"],["created_at","时间","150px"]], null, Art.empty("voiceLogs", "暂无登录日志", "用户登录后会记录登录方式和结果。"));
     }
     async function loadCodes() {
       const data = await api("verification-codes?limit=80");
-      document.getElementById("codes").innerHTML = table(data.items || [], [["target","目标"],["purpose","用途","90px"],["attempts","尝试","56px"],["consumed_at","使用时间","150px"],["ip","IP"],["created_at","发送时间","150px"]]);
+      document.getElementById("codes").innerHTML = table(data.items || [], [["target","目标"],["purpose","用途","90px"],["attempts","尝试","56px"],["consumed_at","使用时间","150px"],["ip","IP"],["created_at","发送时间","150px"]], null, Art.empty("voiceLogs", "暂无验证码记录", "验证码发送后会在这里保留审计记录。"));
     }
     async function loadApiConfigs() {
       const data = await api("api-configs");
@@ -210,7 +226,8 @@
       document.getElementById("apiConfigs").innerHTML = table(
         data.items || [],
         [["id","ID","48px"],["provider","类型","70px"],["display_name","名称"],["base_url","Base URL"],["model","模型"],["secret_ref","密钥引用"],["enabled","启用","58px"],["is_active","当前","58px"]],
-        r => `<button onclick="activateApiConfig(${Number(r.id)})" ${Number(r.enabled) ? "" : "disabled"}>切换</button>`
+        r => `<button onclick="activateApiConfig(${Number(r.id)})" ${Number(r.enabled) ? "" : "disabled"}>切换</button>`,
+        Art.empty("apiUsage", "暂无 API 配置", "新增 Ark、语音或自定义 API 配置后可在这里切换。")
       );
     }
 
@@ -221,7 +238,7 @@
       const usage = data.usage || [];
       const totalTokens = usage.reduce((sum, item) => sum + Number(item.summary?.total_tokens || 0), 0);
       const totalCalls = usage.reduce((sum, item) => sum + Number(item.summary?.calls || 0), 0);
-      const bindingHtml = table(data.bindings || [], [["id","关系","48px"],["elder_id","老人 ID"],["family_id","家庭"],["role","角色","60px"],["created_at","时间","140px"]]);
+      const bindingHtml = table(data.bindings || [], [["id","关系","48px"],["elder_id","老人 ID"],["family_id","家庭"],["role","角色","60px"],["created_at","时间","140px"]], null, Art.empty("roles", "暂无绑定关系", "这个账号还没有绑定老人。"));
       const usageRows = usage.flatMap(item => (item.recent || []).map(r => ({ elder_id: item.elder_id, ...r })));
       document.getElementById("userData").innerHTML = `
         <div class="split">
@@ -229,7 +246,7 @@
           <div class="metric"><span class="muted">调用次数</span><strong>${totalCalls}</strong></div>
         </div>
         <h3 style="margin-top:12px">绑定关系</h3>${bindingHtml}
-        <h3 style="margin-top:12px">最近用量</h3>${table(usageRows, [["elder_id","老人 ID"],["scene","场景"],["model","模型"],["total_tokens","Token"],["created_at","时间","150px"]])}`;
+        <h3 style="margin-top:12px">最近用量</h3>${table(usageRows, [["elder_id","老人 ID"],["scene","场景"],["model","模型"],["total_tokens","Token"],["created_at","时间","150px"]], null, Art.empty("apiUsage", "暂无 token 用量", "产生模型调用后会显示用量明细。"))}`;
     }
     async function setStatus(id, status) {
       await api(`users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });

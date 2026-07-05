@@ -320,9 +320,12 @@
 }
 .role-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--sp-sm);
+}
+.role-title {
+  min-width: 0;
 }
 .role-top .status-pill {
   margin-left: 0;

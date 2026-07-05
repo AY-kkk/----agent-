@@ -6,6 +6,7 @@
   <title>小暖 · 角色生成</title>
   <link rel="stylesheet" href="../shared/theme.css" />
   <link rel="stylesheet" href="../shared/mascot.css" />
+  <link rel="stylesheet" href="../shared/illustrations.css" />
   <link rel="stylesheet" href="./parent.css" />
 </head>
 <body data-parent-page="characters">
@@ -20,6 +21,10 @@
         <span class="eye l"></span><span class="eye r"></span><span class="mouth"></span>
       </div>
     </header>
+
+    <section class="card xn-asset-card" aria-label="陪伴对象素材">
+      <img src="../assets/illustrations/companion-role-set.jpg" alt="卡通陪伴对象" />
+    </section>
 
     <section class="card" aria-label="创建角色">
       <div class="card-head"><span class="card-title">创建角色</span></div>
@@ -54,6 +59,7 @@
 
   <script src="./config.js"></script>
   <script src="../shared/splash.js"></script>
+  <script src="../shared/illustrations.js" data-base="../assets/illustrations/"></script>
   <script src="./shared.js"></script>
   <script src="./nav.js"></script>
   <script>
@@ -65,13 +71,14 @@
       fetchJson,
       roleStateText,
     } = window.ParentShared;
+    const Art = window.XiaoNuanIllustrations;
 
     async function loadRoles() {
       const box = document.getElementById("roles");
       try {
         const { items = [] } = await fetchJson(parentApi(`${ELDER_ID}/characters`));
         if (!items.length) {
-          box.innerHTML = '<div class="empty">还没有角色。先创建一个，再准备声音和说话方式。</div>';
+          box.innerHTML = Art.empty("roles", "还没有角色", "先创建一个，再准备声音和说话方式。", "is-parent");
           return;
         }
         box.innerHTML = items.map((role) => {
@@ -80,7 +87,8 @@
           return `
           <div class="role role-card" data-id="${role.id}">
             <div class="role-top">
-              <div>
+              ${Art.avatar("mascot")}
+              <div class="role-title">
                 <div class="role-name">${escapeHtml(role.name)}${role.relation ? ` · ${escapeHtml(role.relation)}` : ""}</div>
                 <div class="role-meta">${escapeHtml(roleStateText(role))}</div>
               </div>
@@ -99,6 +107,7 @@
                   <span class="panel-title">1. 准备熟悉声音</span>
                   <span class="panel-state">${voiceReady ? "已准备好" : "待准备"}</span>
                 </div>
+                ${voiceReady ? "" : Art.panel("voiceLogs", "准备熟悉声音")}
                 <div class="recorder" data-recorder>
                   <div class="record-actions">
                     <button class="btn primary" type="button" data-record-start>按住前先点这里录音</button>
@@ -154,6 +163,7 @@
                   <span class="panel-title">3. 增强真实互动</span>
                   <span class="panel-state">${role.persona_refined_at ? "已增强" : "可选"}</span>
                 </div>
+                ${role.persona_refined_at ? "" : Art.panel("voiceLogs", "上传对话日志增强真实感")}
                 <label class="field">
                   <span>角色与长辈对话</span>
                   <textarea name="dialogue_log" placeholder="如：老人：今天不想吃饭&#10;女儿：爸，咱少吃两口也行，我陪您慢慢来"></textarea>
