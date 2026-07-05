@@ -89,3 +89,31 @@ For dirty files with overlapping hunks, prefer staging the full file and then ap
 - Related Files: backend/server.py
 
 ---
+
+## [ERR-20260705-004] tests_loaded_real_env_credentials
+
+**Logged**: 2026-07-05
+**Priority**: high
+**Status**: fixed
+**Area**: tests
+
+### Summary
+Offline backend tests loaded real `.env` voice credentials and accidentally called the external Volcengine voice clone API.
+
+### Error
+```text
+HTTP 403 Forbidden from openspeech voice clone upload during mock-focused tests.
+```
+
+### Context
+- Triggered after configuring local VOLC credentials for real integration work.
+- The affected tests were intended to exercise mock/fake flows and should not depend on external services.
+
+### Suggested Fix
+In offline tests, explicitly set external credential environment variables to empty strings before constructing config or importing the server module.
+
+### Metadata
+- Reproducible: yes
+- Related Files: backend/scripts/test_character.py, backend/scripts/test_parent_api.py
+
+---

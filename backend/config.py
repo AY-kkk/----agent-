@@ -54,6 +54,13 @@ class VolcConfig:
     app_key: str = "PlgvMymc7f3tQnJ6"  # 官方固定值
     model_version: str = field(default_factory=lambda: _get("VOLC_MODEL", "O"))
     speaker: str = field(default_factory=lambda: _get("VOLC_SPEAKER", "zh_female_vv_jupiter_bigtts"))
+    voice_clone_host: str = field(default_factory=lambda: _get("VOLC_VOICE_CLONE_HOST", "https://openspeech.bytedance.com"))
+    voice_clone_resource_id: str = field(default_factory=lambda: _get("VOLC_VOICE_CLONE_RESOURCE_ID", "seed-icl-2.0"))
+    tts_endpoint: str = field(default_factory=lambda: _get("VOLC_TTS_ENDPOINT", "wss://openspeech.bytedance.com/api/v3/tts/unidirectional/stream"))
+    tts_resource_id: str = field(default_factory=lambda: _get("VOLC_TTS_RESOURCE_ID", "seed-icl-2.0"))
+    tts_model: str = field(default_factory=lambda: _get("VOLC_TTS_MODEL", "seed-tts-2.0-standard"))
+    tts_audio_format: str = field(default_factory=lambda: _get("VOLC_TTS_AUDIO_FORMAT", "mp3"))
+    tts_sample_rate: int = field(default_factory=lambda: int(_get("VOLC_TTS_SAMPLE_RATE", "24000")))
 
     @property
     def app_id(self) -> str:
@@ -62,6 +69,14 @@ class VolcConfig:
     @property
     def access_token(self) -> str:
         return require("VOLC_ACCESS_TOKEN")
+
+    @property
+    def secret_key(self) -> str:
+        return _get("VOLC_SECRET_KEY")
+
+    @property
+    def api_key(self) -> str:
+        return _get("VOLC_API_KEY") or _get("VOLC_TTS_API_KEY")
 
 
 @dataclass(frozen=True)

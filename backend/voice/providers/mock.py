@@ -33,6 +33,7 @@ class MockVoiceCloneProvider(VoiceCloneProvider):
         audio_bytes: bytes,
         audio_format: str,
         text: str = "",
+        speaker_id: str = "",
     ) -> VoiceCloneResult:
         digest = hashlib.sha1(
             b"|".join(

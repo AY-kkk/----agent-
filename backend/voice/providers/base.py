@@ -37,6 +37,7 @@ class VoiceCloneProvider(Protocol):
         audio_bytes: bytes,
         audio_format: str,
         text: str = "",
+        speaker_id: str = "",
     ) -> VoiceCloneResult:
         """Start or finish a clone task for the supplied authorized sample."""
 

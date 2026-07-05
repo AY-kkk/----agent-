@@ -51,6 +51,7 @@ class VoiceService:
         character_id: int,
         sample_id: Optional[int] = None,
         text: str = "",
+        speaker_id: str = "",
     ) -> dict:
         char = await self._require_character(elder_id, character_id)
         sample = (
@@ -70,7 +71,10 @@ class VoiceService:
             audio_bytes=audio_bytes,
             audio_format=sample["audio_format"],
             text=text,
+            speaker_id=speaker_id,
         )
+        if result.status == "failed":
+            raise ValueError(result.detail or "声音克隆提交失败")
         profile = await self._store.upsert_profile(
             elder_id=elder_id,
             character_id=character_id,
@@ -119,11 +123,14 @@ class VoiceService:
         return {"profile": _public_profile(profile), "character": character or char}
 
     async def preview(self, elder_id: str, character_id: int, text: str) -> VoicePreviewResult:
-        await self.refresh_status(elder_id, character_id)
+        char = (await self.refresh_status(elder_id, character_id))["character"]
         profile = await self._store.latest_profile(elder_id, character_id)
-        if not profile or profile["status"] != "ready":
+        if profile and profile["status"] == "ready":
+            return await self._provider.preview(profile["provider_voice_id"], text)
+        if char.get("voice_status") == "ready" and char.get("speaker_id"):
+            return await self._provider.preview(char["speaker_id"], text)
+        else:
             raise ValueError("声音还没准备好，请稍后刷新状态")
-        return await self._provider.preview(profile["provider_voice_id"], text)
 
     async def delete_voice_data(self, elder_id: str, character_id: int) -> dict:
         await self._require_character(elder_id, character_id)

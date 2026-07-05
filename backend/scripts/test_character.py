@@ -42,8 +42,9 @@ def _fresh_db(tag: str) -> str:
 
 def _service(db_path: str) -> CharacterService:
     """构造不依赖真实凭证的服务：VOLC/ARK 均无凭证 -> mock/模板降级。"""
-    # 确保环境无 ARK_API_KEY，人格走模板降级
-    os.environ.pop("ARK_API_KEY", None)
+    # 确保测试不读取 .env 中的真实外部凭证，保持离线可重复。
+    for key in ("ARK_API_KEY", "VOLC_APP_ID", "VOLC_ACCESS_TOKEN", "VOLC_SECRET_KEY"):
+        os.environ[key] = ""
     store = CharacterStore(db_path)
     return store, CharacterService(store, VolcConfig(), ArkConfig())
 

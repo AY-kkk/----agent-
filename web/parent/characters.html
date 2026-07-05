@@ -119,7 +119,11 @@
                 <label class="field">
                   <span>上传授权音频</span>
                   <input name="audio" type="file" accept=".wav,.mp3,.m4a,.aac,.ogg,.pcm,.webm,.flac,.mp4,audio/*" />
-                  <small>支持常见音频格式，单个文件不超过 50MB；录音和上传任选一种。</small>
+                  <small>支持常见音频格式，单个文件不超过 10MB；录音和上传任选一种。</small>
+                </label>
+                <label class="field">
+                  <span>火山音色代号</span>
+                  <input name="speaker_id" placeholder="旧版声音复刻必填，如 S_xxx" maxlength="256" />
                 </label>
                 <label class="check">
                   <input name="auth" type="checkbox" />
@@ -320,8 +324,8 @@
         toast("请先确认授权");
         return;
       }
-      if (voiceBlob.size > 50 * 1024 * 1024) {
-        toast("音频超过 50MB 上限");
+      if (voiceBlob.size > 10 * 1024 * 1024) {
+        toast("音频超过 10MB 上限");
         return;
       }
       const filename = audioFile ? audioFile.name : "recording.webm";
@@ -337,7 +341,10 @@
         await fetchJson(parentApi(`${ELDER_ID}/characters/${card.dataset.id}/voice/clone`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sample_id: saved.sample.id }),
+          body: JSON.stringify({
+            sample_id: saved.sample.id,
+            speaker_id: event.target.elements.speaker_id.value.trim(),
+          }),
         });
         toast("已开始准备声音，稍后可回来看看");
         loadRoles();

@@ -33,7 +33,7 @@ def test_header_bytes() -> None:
     _check("Byte3 保留为 0", frame[3] == 0x00)
 
 
-def test_connect_event_carries_connect_id() -> None:
+def test_connect_event_omits_connect_id() -> None:
     frame = proto.encode(
         event_id=ClientEvent.START_CONNECTION,
         payload=b"{}",
@@ -41,13 +41,14 @@ def test_connect_event_carries_connect_id() -> None:
         serialization=proto.SER_JSON,
         connect_id="abc",
     )
-    # header(4) + event(4) + connect_id_size(4) + "abc"(3) + payload_size(4) + "{}"(2)
-    _check("Connect 帧总长正确", len(frame) == 4 + 4 + 4 + 3 + 4 + 2)
+    # header(4) + event(4) + payload_size(4) + "{}"(2).
+    # connect_id 已由 X-Api-Connect-Id Header 传递，客户端请求帧体内不再重复携带。
+    _check("Connect 帧总长正确", len(frame) == 4 + 4 + 4 + 2)
     event_id = int.from_bytes(frame[4:8], "big")
     _check("event_id == StartConnection", event_id == ClientEvent.START_CONNECTION)
-    cid_size = int.from_bytes(frame[8:12], "big")
-    _check("connect_id size == 3", cid_size == 3)
-    _check("connect_id == abc", frame[12:15] == b"abc")
+    payload_size = int.from_bytes(frame[8:12], "big")
+    _check("payload size == 2", payload_size == 2)
+    _check("payload == {}", frame[12:14] == b"{}")
 
 
 def test_audio_frame_uses_session_id() -> None:
@@ -111,7 +112,7 @@ def test_decode_server_audio_frame() -> None:
 
 def main() -> None:
     test_header_bytes()
-    test_connect_event_carries_connect_id()
+    test_connect_event_omits_connect_id()
     test_audio_frame_uses_session_id()
     test_decode_server_text_frame()
     test_decode_server_audio_frame()

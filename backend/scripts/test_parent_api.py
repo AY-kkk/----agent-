@@ -11,6 +11,9 @@ import tempfile
 
 # 用临时库，避免污染开发库；必须在 import server 前设置
 os.environ["DB_PATH_OVERRIDE"] = ""  # 占位，真实覆盖见下方 monkeypatch
+os.environ["VOICE_ENGINE"] = "fake"
+for _secret_name in ("ARK_API_KEY", "VOLC_APP_ID", "VOLC_ACCESS_TOKEN", "VOLC_SECRET_KEY"):
+    os.environ[_secret_name] = ""
 
 
 async def main() -> None:

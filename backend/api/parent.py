@@ -1,9 +1,4 @@
-"""子女端 HTTP API（L4）：重点事项配置 + 信号摘要查看。
-
-隐私硬边界（PRD 6.2）：本路由绝不暴露任何原始对话接口，只提供：
-  - 层级 A 重点事项的增删查（子女预设）
-  - 信号摘要列表（结论性信息）
-"""
+"""子女端 HTTP API：只暴露照护配置、摘要信号、角色准备能力。"""
 from __future__ import annotations
 
 import time
@@ -11,7 +6,6 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
 from ..care import ElderCareService
 from ..character import CharacterService
@@ -24,10 +18,25 @@ from ..memory import KEY_FACT_CATEGORIES, MemoryStore
 from ..signals import SignalService
 from ..usage import UsageStore
 from ..voice import VoiceService
+from .parent_models import (
+    ALLOWED_AUDIO_FORMATS,
+    MAX_AUDIO_BYTES,
+    MAX_CHAT_RECORD_BYTES,
+    DailyGreetingIn,
+    EmergencyContactIn,
+    KeyFactIn,
+    MedicationReminderIn,
+    MemoryStatusIn,
+    ParentCharacterIn,
+    ParentPersonaIn,
+    ParentVoiceCloneIn,
+    ParentVoicePreviewIn,
+    RechargeIn,
+    infer_audio_format,
+)
 
 router = APIRouter(prefix="/api/parent", tags=["parent"])
 
-# 由 server.py 启动时注入（避免循环依赖与重复实例化）
 _store: Optional[MemoryStore] = None
 _signals: Optional[SignalService] = None
 _usage: Optional[UsageStore] = None
@@ -35,11 +44,6 @@ _character: Optional[CharacterService] = None
 _voice: Optional[VoiceService] = None
 _care: Optional[ElderCareService] = None
 _price_per_mtoken: float = 0.0
-
-_MAX_AUDIO_BYTES = 50 * 1024 * 1024
-_MAX_CHAT_RECORD_BYTES = 20 * 1024 * 1024
-_ALLOWED_FORMATS = {"wav", "mp3", "ogg", "m4a", "aac", "pcm", "webm", "flac", "mp4"}
-
 
 def bind(
     store: MemoryStore,
@@ -60,59 +64,6 @@ def bind(
         care,
     )
     _price_per_mtoken = price_per_mtoken
-
-
-class KeyFactIn(BaseModel):
-    category: str = Field(..., description="用药/慢病/忌口/重要日期/紧急联系人/其他")
-    content: str = Field(..., min_length=1, max_length=200)
-
-
-class MemoryStatusIn(BaseModel):
-    status: str = Field(..., description="active/pending/archived")
-    expires_days: Optional[int] = Field(None, ge=1, le=3650)
-
-
-class ParentCharacterIn(BaseModel):
-    name: str = Field(..., min_length=1, max_length=40)
-    relation: str = Field("", max_length=40)
-    elder_alias: str = Field("", max_length=40)
-
-
-class ParentPersonaIn(BaseModel):
-    corpus: str = Field(..., min_length=1, max_length=8000)
-
-
-class ParentVoiceCloneIn(BaseModel):
-    sample_id: Optional[int] = Field(None, description="不传则使用最新授权录音")
-    text: str = Field("", max_length=200, description="可选朗读文本")
-
-
-class ParentVoicePreviewIn(BaseModel):
-    text: str = Field("小暖，陪你唠唠。声音已经准备好了。", max_length=120)
-
-
-class DailyGreetingIn(BaseModel):
-    sender_name: str = Field("家人", min_length=1, max_length=30)
-    text: str = Field(..., min_length=1, max_length=160)
-
-
-class EmergencyContactIn(BaseModel):
-    name: str = Field(..., min_length=1, max_length=40)
-    phone: str = Field(..., min_length=1, max_length=30)
-    relation: str = Field("", max_length=40)
-    priority: int = Field(1, ge=1, le=20)
-
-
-class MedicationReminderIn(BaseModel):
-    medicine_name: str = Field(..., min_length=1, max_length=60)
-    schedule_text: str = Field(..., min_length=1, max_length=80)
-    dosage: str = Field("", max_length=60)
-    note: str = Field("", max_length=120)
-
-
-class RechargeIn(BaseModel):
-    amount_cents: int = Field(..., ge=100, le=1000000)
-    title: str = Field("家庭陪伴充值", max_length=40)
 
 
 @router.get("/categories")
@@ -156,11 +107,7 @@ async def delete_key_fact(elder_id: str, fact_id: int) -> dict:
 
 @router.get("/{elder_id}/memories")
 async def get_memories(elder_id: str) -> dict:
-    """子女端记忆审核。
-
-    隐私边界：父端只能审核可转化为照护动作的「待确认重点事项」。
-    life_memories 属于老人自己的生活点滴，不从父端路由返回。
-    """
+    """只返回可转化为照护动作的待确认事项，不返回老人生活记忆。"""
     key_facts = await _store.list_key_facts(elder_id)
     return {"reviewable_key_facts": [f for f in key_facts if f.get("status") == "pending"]}
 
@@ -177,10 +124,7 @@ async def get_signals(elder_id: str) -> dict:
 
 @router.get("/{elder_id}/usage")
 async def get_usage(elder_id: str) -> dict:
-    """本月成本看板：把 token 用量折算成大白话的钱与关怀次数。
-
-    隐私：只读 usage_log（纯 token 计数），绝不涉及任何对话内容。
-    """
+    """本月成本看板：只读 usage_log，不涉及对话内容。"""
     now = time.localtime()
     month_start = time.mktime((now.tm_year, now.tm_mon, 1, 0, 0, 0, 0, 0, -1))
     s = await _usage.summary(elder_id, since_ts=month_start)
@@ -342,14 +286,14 @@ async def parent_upload_voice_sample(
     consent_text: str = Form("", description="授权说明"),
     audio: UploadFile = File(...),
 ) -> dict:
-    audio_format = _infer_format(audio)
-    if audio_format not in _ALLOWED_FORMATS:
+    audio_format = infer_audio_format(audio.filename or "")
+    if audio_format not in ALLOWED_AUDIO_FORMATS:
         raise HTTPException(status_code=400, detail=f"不支持的音频格式：{audio_format}")
     data = await audio.read()
     if not data:
         raise HTTPException(status_code=400, detail="音频为空")
-    if len(data) > _MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=400, detail="音频超过 50MB 上限")
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=400, detail="音频超过 10MB 上限")
     try:
         result = await _require_voice().save_sample(
             elder_id=elder_id,
@@ -373,6 +317,7 @@ async def parent_clone_voice(elder_id: str, cid: int, body: ParentVoiceCloneIn) 
             character_id=cid,
             sample_id=body.sample_id,
             text=body.text,
+            speaker_id=body.speaker_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -423,14 +368,14 @@ async def parent_train_voice(
     text: str = Form("", description="可选朗读文本"),
     audio: UploadFile = File(...),
 ) -> dict:
-    audio_format = _infer_format(audio)
-    if audio_format not in _ALLOWED_FORMATS:
+    audio_format = infer_audio_format(audio.filename or "")
+    if audio_format not in ALLOWED_AUDIO_FORMATS:
         raise HTTPException(status_code=400, detail=f"不支持的音频格式：{audio_format}")
     data = await audio.read()
     if not data:
         raise HTTPException(status_code=400, detail="音频为空")
-    if len(data) > _MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=400, detail="音频超过 50MB 上限")
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=400, detail="音频超过 10MB 上限")
     try:
         char = await _require_character().train_voice(
             elder_id, cid, speaker_id, data, audio_format, text=text
@@ -476,7 +421,7 @@ async def parent_distill_persona_upload(
     ]
     if chat_record is not None and chat_record.filename:
         data = await chat_record.read()
-        if len(data) > _MAX_CHAT_RECORD_BYTES:
+        if len(data) > MAX_CHAT_RECORD_BYTES:
             raise HTTPException(status_code=400, detail="聊天记录超过 20MB 上限")
         try:
             parsed = parse_chat_record(chat_record.filename, data)
@@ -507,7 +452,7 @@ async def parent_refine_persona_logs(
     parts = [dialogue_log.strip() if dialogue_log.strip() else ""]
     if chat_record is not None and chat_record.filename:
         data = await chat_record.read()
-        if len(data) > _MAX_CHAT_RECORD_BYTES:
+        if len(data) > MAX_CHAT_RECORD_BYTES:
             raise HTTPException(status_code=400, detail="对话日志超过 20MB 上限")
         try:
             parsed = parse_chat_record(chat_record.filename, data)
@@ -552,8 +497,3 @@ async def parent_activate_character(elder_id: str, cid: int) -> dict:
 async def parent_delete_character(elder_id: str, cid: int) -> dict:
     await _require_character().delete(elder_id, cid)
     return {"ok": True}
-
-
-def _infer_format(audio: UploadFile) -> str:
-    name = (audio.filename or "").lower()
-    return name.rsplit(".", 1)[1] if "." in name else ""

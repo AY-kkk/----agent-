@@ -36,7 +36,8 @@ SER_JSON = 0b0001
 # 压缩（Byte2 低 4 位）
 COMPRESS_NONE = 0b0000
 
-# Connect 类事件携带 connect_id，其余 Session 类事件携带 session_id
+# 服务端 Connect 类回包携带 connect_id；客户端 Connect 类请求已通过
+# X-Api-Connect-Id Header 传递，不在二进制帧体中重复携带。
 _CONNECT_EVENTS = {
     ClientEvent.START_CONNECTION,
     ClientEvent.FINISH_CONNECTION,
@@ -74,11 +75,7 @@ def encode(
     frame = bytearray(_build_header(message_type, serialization))
     frame.extend(event_id.to_bytes(4, "big"))
 
-    if _is_connect_event(event_id):
-        cid = connect_id.encode("utf-8")
-        frame.extend(len(cid).to_bytes(4, "big"))
-        frame.extend(cid)
-    else:
+    if not _is_connect_event(event_id):
         sid = session_id.encode("utf-8")
         frame.extend(len(sid).to_bytes(4, "big"))
         frame.extend(sid)

@@ -37,9 +37,6 @@ _HOST = "https://openspeech.bytedance.com"
 _UPLOAD_PATH = "/api/v1/mega_tts/audio/upload"
 _STATUS_PATH = "/api/v1/mega_tts/status"
 
-# 训练/查询接口的 Resource-Id（与双向流式合成的 seed-icl-* 不同，是训练域资源）
-_RESOURCE_ID = "volc.megatts.voiceclone"
-
 # mock 模式下模拟训练耗时（秒）：让前端轮询能看到 training→ready 的真实流转。
 _MOCK_TRAIN_SECONDS = 6.0
 
@@ -81,7 +78,7 @@ class VoiceCloneClient:
         return {
             "Content-Type": "application/json",
             "Authorization": f"Bearer;{self._cfg.access_token}",
-            "Resource-Id": _RESOURCE_ID,
+            "Resource-Id": self._cfg.voice_clone_resource_id,
         }
 
     async def train(

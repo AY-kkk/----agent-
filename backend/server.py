@@ -29,6 +29,7 @@ from .character import CharacterService, CharacterStore
 from .care import CareStore, ElderCareService
 from .distillation import TrajectoryExporter
 from .voice import VoiceService, VoiceStore
+from .voice.providers import VolcVoiceCloneProvider
 from .api import auth as auth_api
 from .api import parent as parent_api
 from .api import elder as elder_api
@@ -76,7 +77,8 @@ def build_container(config: AppConfig | None = None) -> AppContainer:
     character_store = CharacterStore(c.db_path)
     character = CharacterService(character_store, c.volc, c.ark, usage_store=usage_store)
     voice_store = VoiceStore(c.db_path)
-    voice = VoiceService(voice_store, character_store)
+    voice_provider = VolcVoiceCloneProvider(c.volc) if _volc_config_ready(c.volc) else None
+    voice = VoiceService(voice_store, character_store, provider=voice_provider)
     session_events = SessionEventStore(c.db_path)
     jobs = BackgroundJobService(c.db_path)
     trajectory_exporter = TrajectoryExporter()
@@ -97,6 +99,13 @@ def build_container(config: AppConfig | None = None) -> AppContainer:
         jobs=jobs,
         trajectory_exporter=trajectory_exporter,
     )
+
+
+def _volc_config_ready(volc_cfg) -> bool:
+    try:
+        return bool(volc_cfg.app_id and volc_cfg.access_token)
+    except RuntimeError:
+        return False
 
 
 cfg = load_config()
