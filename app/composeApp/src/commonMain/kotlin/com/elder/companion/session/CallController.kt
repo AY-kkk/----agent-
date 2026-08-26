@@ -149,8 +149,43 @@ class CallController(
                 )
             }
             is ServerFrame.Status -> applyStatus(frame.status)
+            // 药事链路结构化帧（/ws/pharmacy）：映射为适老药事卡片状态。
+            is ServerFrame.AskConfirmation -> setPharmacy(
+                PharmacyCard.DrugConfirmation(frame.decisionId, frame.requiredFields, frame.text),
+                frame.text,
+            )
+            is ServerFrame.Blocked -> setPharmacy(
+                PharmacyCard.SafetyBlocked(
+                    frame.decisionId, frame.riskLevel, frame.reasonCodes, frame.text
+                ),
+                frame.text,
+            )
+            is ServerFrame.ProductCards -> setPharmacy(
+                // 客户端再兜底一次“最多三个”，即使后端异常也不越界展示。
+                PharmacyCard.ProductCards(
+                    frame.decisionId, frame.requiredGates, frame.items.take(3), frame.text
+                ),
+                frame.text,
+            )
+            is ServerFrame.Handoff -> setPharmacy(
+                PharmacyCard.Handoff(frame.decisionId, frame.requiredGates, frame.text),
+                frame.text,
+            )
+            is ServerFrame.CartConfirmation -> setPharmacy(
+                PharmacyCard.CartConfirmation(frame.decisionId, frame.cart, frame.text),
+                frame.text,
+            )
             ServerFrame.Unknown -> Unit
         }
+    }
+
+    /** 更新当前药事卡片，并把编排器批准文本作为字幕兜底展示。 */
+    private fun setPharmacy(card: PharmacyCard, spoken: String) {
+        _ui.value = _ui.value.copy(
+            pharmacy = card,
+            subtitleRole = "assistant",
+            subtitleText = spoken,
+        )
     }
 
     private fun applyStatus(status: String) {
