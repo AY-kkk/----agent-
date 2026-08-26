@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "rewrites": [
+    { "source": "/", "destination": "/web/index.html" },
+    { "source": "/index.html", "destination": "/web/index.html" },
+    { "source": "/elder", "destination": "/web/elder/index.html" },
+    { "source": "/elder/", "destination": "/web/elder/index.html" },
+    { "source": "/elder/:path*", "destination": "/web/elder/:path*" },
+    { "source": "/parent", "destination": "/web/parent/index.html" },
+    { "source": "/parent/", "destination": "/web/parent/index.html" },
+    { "source": "/parent/:path*", "destination": "/web/parent/:path*" },
+    { "source": "/admin", "destination": "/web/admin/index.html" },
+    { "source": "/admin/", "destination": "/web/admin/index.html" },
+    { "source": "/admin/:path*", "destination": "/web/admin/:path*" },
+    { "source": "/shared/:path*", "destination": "/web/shared/:path*" },
+    { "source": "/auth.html", "destination": "/web/auth.html" },
+    { "source": "/auth-callback.html", "destination": "/web/auth-callback.html" }
+  ]
+}

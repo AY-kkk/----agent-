@@ -31,3 +31,11 @@ test("长辈端底部导航将药事导购放在通话与关心我的事之间",
   assert.ok(call >= 0 && pharmacy >= 0 && memories >= 0);
   assert.ok(call < pharmacy && pharmacy < memories);
 });
+
+test("Vercel 路由将仓库根路径映射到 web 前端入口", async () => {
+  const config = JSON.parse(await readFile(resolve(root, "../../vercel.json"), "utf8"));
+  const sources = (config.rewrites || []).map((item) => item.source);
+  for (const source of ["/", "/index.html", "/elder", "/elder/", "/parent", "/shared/:path*"]) {
+    assert.ok(sources.includes(source), `缺少 ${source} 路由`);
+  }
+});
