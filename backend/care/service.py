@@ -10,14 +10,24 @@ import re
 import time
 from typing import Optional
 
+from typing import Iterable
+
 from ..memory import MemoryStore
 from .store import CareStore
 
 
 class ElderCareService:
-    def __init__(self, memory_store: MemoryStore, care_store: CareStore) -> None:
+    def __init__(
+        self,
+        memory_store: MemoryStore,
+        care_store: CareStore,
+        buzz_publisher=None,
+    ) -> None:
         self._memory = memory_store
         self._care = care_store
+        # 药事 Buzz 发布器（可选）：本地内存/no-op 或真实适配器。
+        # 发布失败绝不影响回访任务落库或任何安全决定。
+        self._buzz = buzz_publisher
 
     async def today(self, elder_id: str) -> dict:
         facts = await self._memory.active_key_facts(elder_id)
@@ -166,6 +176,39 @@ class ElderCareService:
 
     async def recent_elder_actions(self, elder_id: str, limit: int = 20) -> dict:
         return {"items": await self._care.recent_actions(elder_id, limit=limit)}
+
+    async def create_pharmacy_followup(
+        self,
+        patient_id: str,
+        order_ref: str,
+        trigger_at: float,
+        kind: str,
+        *,
+        session_id: str = "",
+        decision_id: str = "",
+        reference_ids: Iterable[str] = (),
+    ) -> dict:
+        """下单成功后创建幂等回访任务，并尽力发布脱敏 Buzz 事件。
+
+        任务落库优先且幂等；Buzz 发布失败只体现在发布器健康状态，不影响任务。
+        """
+        followup = await self._care.create_pharmacy_followup(
+            patient_id, order_ref, kind, trigger_at
+        )
+        if self._buzz is not None:
+            from ..pharmacy.buzz import build_buzz_event
+
+            event = build_buzz_event(
+                patient_id=patient_id,
+                session_id=session_id,
+                agent="care",
+                status="followup_scheduled",
+                decision_id=decision_id,
+                reference_ids=reference_ids,
+            )
+            # publish() 自身吞掉网络异常并计入 health()，此处不会阻断任务。
+            await self._buzz.publish(event)
+        return followup
 
 
 def _default_greeting() -> dict:

@@ -58,6 +58,19 @@ CREATE TABLE IF NOT EXISTS elder_action_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_elder_action_logs_elder
 ON elder_action_logs(elder_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pharmacy_followups (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    patient_id   TEXT NOT NULL,
+    order_ref    TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    trigger_at   REAL NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'scheduled',
+    created_at   REAL NOT NULL,
+    UNIQUE(order_ref, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_pharmacy_followups_patient
+ON pharmacy_followups(patient_id, trigger_at ASC);
 """
 
 
@@ -280,5 +293,45 @@ class CareStore:
                 "SELECT id, elder_id, action_type, target_type, target_id, detail, created_at "
                 "FROM elder_action_logs WHERE elder_id=? ORDER BY created_at DESC LIMIT ?",
                 (elder_id, limit),
+            )
+            return [dict(row) for row in await cur.fetchall()]
+
+    # ---- 药事主动回访任务（服务端可靠调度 + 幂等去重） ----
+    async def create_pharmacy_followup(
+        self, patient_id: str, order_ref: str, kind: str, trigger_at: float
+    ) -> dict:
+        """按 (order_ref, kind) 幂等创建回访任务；重复提交只落一条。"""
+        now = time.time()
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO pharmacy_followups"
+                "(patient_id, order_ref, kind, trigger_at, status, created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (patient_id, order_ref, kind, float(trigger_at), "scheduled", now),
+            )
+            await db.commit()
+        row = await self.get_pharmacy_followup(order_ref, kind)
+        if row is None:
+            raise RuntimeError("回访任务创建失败")
+        return row
+
+    async def get_pharmacy_followup(self, order_ref: str, kind: str) -> Optional[dict]:
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT id, patient_id, order_ref, kind, trigger_at, status, created_at "
+                "FROM pharmacy_followups WHERE order_ref=? AND kind=?",
+                (order_ref, kind),
+            )
+            row = await cur.fetchone()
+            return dict(row) if row else None
+
+    async def list_pharmacy_followups(self, patient_id: str) -> list[dict]:
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT id, patient_id, order_ref, kind, trigger_at, status, created_at "
+                "FROM pharmacy_followups WHERE patient_id=? ORDER BY trigger_at ASC",
+                (patient_id,),
             )
             return [dict(row) for row in await cur.fetchall()]
