@@ -46,7 +46,11 @@ async def _test_memory_injected_into_prompt() -> str:
     await store.ensure_schema()
 
     # 模拟上次会话蒸馏出的记忆
-    await store.add_key_fact(ELDER, "慢病", "有高血压", source="dialog")
+    # 模拟已完成蒸馏且经过确认的重点事项；普通 dialog 来源默认 pending，
+    # 不应直接注入跨会话上下文。
+    await store.add_key_fact(
+        ELDER, "慢病", "有高血压", source="dialog", status="active"
+    )
     await store.add_life_memory(ELDER, "最近膝盖疼，走路不利索")
 
     svc = MemoryService(store, _ark_off())

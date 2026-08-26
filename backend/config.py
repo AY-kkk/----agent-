@@ -2,9 +2,11 @@
 
 凭证只在后端持有，客户端永不接触（隐私/安全硬边界）。
 
-两套独立鉴权体系（火山产品边界，不可混用）：
+三套独立鉴权体系（不可混用）：
+  - DASHSCOPE_API_KEY / ALIBABA_*（阿里云百炼）：Qwen-Audio 端到端实时语音，
+    作为 MVP 主发声链路。
   - VOLC_*（openspeech 语音控制台 AppID + Access Token）：豆包端到端实时
-    语音（Seeduplex），负责"听+说"全双工发声链路。
+    语音（Seeduplex），作为体验与故障回退链路。
   - ARK_API_KEY（方舟大模型平台）：纯文本 LLM，仅用于 L3 记忆蒸馏 / L4 信号。
 """
 from __future__ import annotations
@@ -27,9 +29,15 @@ def _default_voice_engine() -> str:
     configured = _get("VOICE_ENGINE")
     if configured:
         engine = configured.lower()
+        if engine in {"alibaba", "qwen_audio"} and not (
+            _get("DASHSCOPE_API_KEY") or _get("ALIBABA_API_KEY")
+        ):
+            return "fake"
         if engine == "seeduplex" and not (_get("VOLC_APP_ID") and _get("VOLC_ACCESS_TOKEN")):
             return "fake"
         return engine
+    if _get("DASHSCOPE_API_KEY") or _get("ALIBABA_API_KEY"):
+        return "alibaba"
     if _get("VOLC_APP_ID") and _get("VOLC_ACCESS_TOKEN"):
         return "seeduplex"
     return "fake"
@@ -80,6 +88,52 @@ class VolcConfig:
 
 
 @dataclass(frozen=True)
+class AlibabaRealtimeConfig:
+    """阿里云百炼 Qwen-Audio 端到端实时语音配置。"""
+
+    endpoint: str = field(
+        default_factory=lambda: _get(
+            "ALIBABA_REALTIME_ENDPOINT",
+            "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
+        ).rstrip("?")
+    )
+    workspace_id: str = field(default_factory=lambda: _get("ALIBABA_WORKSPACE_ID"))
+    model: str = field(
+        default_factory=lambda: _get(
+            "ALIBABA_REALTIME_MODEL", "qwen-audio-3.0-realtime-flash"
+        )
+    )
+    voice: str = field(default_factory=lambda: _get("ALIBABA_REALTIME_VOICE", "longanqian"))
+    turn_detection: str = field(
+        default_factory=lambda: _get("ALIBABA_TURN_DETECTION", "smart_turn").lower()
+    )
+    vad_threshold: float = field(
+        default_factory=lambda: float(_get("ALIBABA_VAD_THRESHOLD", "0.5"))
+    )
+    silence_duration_ms: int = field(
+        default_factory=lambda: int(_get("ALIBABA_SILENCE_DURATION_MS", "900"))
+    )
+    max_history_turns: int = field(
+        default_factory=lambda: int(_get("ALIBABA_MAX_HISTORY_TURNS", "20"))
+    )
+
+    @property
+    def api_key(self) -> str:
+        value = _get("DASHSCOPE_API_KEY") or _get("ALIBABA_API_KEY")
+        if not value:
+            raise RuntimeError(
+                "缺少必需的环境变量 DASHSCOPE_API_KEY（或 ALIBABA_API_KEY），"
+                "请在项目根目录 .env 中配置（参考 .env.example）"
+            )
+        return value
+
+    @property
+    def websocket_url(self) -> str:
+        separator = "&" if "?" in self.endpoint else "?"
+        return f"{self.endpoint}{separator}model={self.model}"
+
+
+@dataclass(frozen=True)
 class ArkConfig:
     """火山方舟文本链路配置：仅用于 L3 记忆蒸馏 / L4 信号生成。
 
@@ -122,6 +176,20 @@ class AppConfig:
     # 本地 demo 默认关闭，避免破坏现有静态页和自动化测试。
     auth_required: bool = field(default_factory=lambda: _get("AUTH_REQUIRED", "0") == "1")
     family_api_token: str = field(default_factory=lambda: _get("FAMILY_API_TOKEN", "demo-family-token"))
+    # 身份认证渐进迁移：local 保留离线演示与旧测试，supabase 用于托管 MVP。
+    auth_provider: str = field(default_factory=lambda: _get("AUTH_PROVIDER", "local").lower())
+    supabase_url: str = field(default_factory=lambda: _get("SUPABASE_URL").rstrip("/"))
+    supabase_publishable_key: str = field(
+        default_factory=lambda: _get("SUPABASE_PUBLISHABLE_KEY") or _get("SUPABASE_ANON_KEY")
+    )
+    supabase_email_redirect_url: str = field(
+        default_factory=lambda: _get(
+            "SUPABASE_EMAIL_REDIRECT_URL", "http://127.0.0.1:8000/auth-callback.html"
+        )
+    )
+    # PostgreSQL 业务库迁移入口。当前 Store 仍使用 db_path，后续按模块切换到此 DSN。
+    database_url: str = field(default_factory=lambda: _get("DATABASE_URL"))
+    alibaba: AlibabaRealtimeConfig = field(default_factory=AlibabaRealtimeConfig)
     volc: VolcConfig = field(default_factory=VolcConfig)
     ark: ArkConfig = field(default_factory=ArkConfig)
 

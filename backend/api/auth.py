@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..account import AccountStore
+from ..supabase_auth import SupabaseAuthError
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 me_router = APIRouter(prefix="/api/me", tags=["me"])
@@ -15,13 +16,15 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 _accounts: Optional[AccountStore] = None
 _usage: Any = None
 _cfg: Any = None
+_external_auth: Any = None
 
 
-def bind(accounts: AccountStore, usage: Any = None, cfg: Any = None) -> None:
-    global _accounts, _usage, _cfg
+def bind(accounts: AccountStore, usage: Any = None, cfg: Any = None, external_auth: Any = None) -> None:
+    global _accounts, _usage, _cfg, _external_auth
     _accounts = accounts
     _usage = usage
     _cfg = cfg
+    _external_auth = external_auth
 
 
 class LoginIn(BaseModel):
@@ -73,7 +76,7 @@ class ForgotPasswordIn(BaseModel):
 
 
 class ResetPasswordIn(BaseModel):
-    token: str = Field(..., min_length=10, max_length=200)
+    token: str = Field(..., min_length=10, max_length=4096)
     newPassword: str = Field(..., min_length=8, max_length=128)
 
 
@@ -82,7 +85,7 @@ class RefreshIn(BaseModel):
 
 
 class LogoutIn(BaseModel):
-    refreshToken: str = Field("", max_length=2000)
+    refreshToken: str = Field("", max_length=4096)
     allDevices: bool = False
 
 
@@ -115,6 +118,55 @@ def _require_accounts() -> AccountStore:
     if _accounts is None:
         raise HTTPException(status_code=404, detail="账号服务未启用")
     return _accounts
+
+
+def _using_supabase() -> bool:
+    return getattr(_cfg, "auth_provider", "local") == "supabase"
+
+
+def _raise_external(exc: SupabaseAuthError) -> None:
+    message = str(exc)
+    lowered = message.lower()
+    if "invalid login" in lowered or "invalid credentials" in lowered:
+        message = "邮箱或密码错误"
+    elif "email not confirmed" in lowered:
+        message = "请先前往邮箱完成验证"
+    elif "already registered" in lowered or "already been registered" in lowered:
+        message = "该邮箱已注册"
+    raise HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": message},
+    )
+
+
+async def _supabase_result(data: dict, *, display_name: str = "", is_new: bool = False) -> dict:
+    remote_user = data.get("user") or {}
+    subject = str(remote_user.get("id") or "")
+    if not subject:
+        raise HTTPException(status_code=502, detail={"code": "AUTH_RESPONSE_INVALID", "message": "认证服务返回异常"})
+    access_token = str(data.get("access_token") or "")
+    # Confirm Email 开启时注册响应没有 session。暂不在业务库建档，
+    # 避免 Supabase 的防邮箱枚举伪用户响应产生幽灵账号。首次真实登录时再同步。
+    user = {}
+    if access_token:
+        metadata = remote_user.get("user_metadata") or {}
+        user = await _require_accounts().sync_external_user(
+            provider="supabase",
+            subject=subject,
+            email=str(remote_user.get("email") or ""),
+            display_name=display_name or str(metadata.get("display_name") or metadata.get("name") or ""),
+            email_verified=bool(remote_user.get("email_confirmed_at")),
+        )
+    return {
+        "user": user,
+        "accessToken": access_token,
+        "refreshToken": str(data.get("refresh_token") or ""),
+        "token": access_token,
+        "expiresIn": data.get("expires_in"),
+        "isNewUser": is_new,
+        "emailConfirmationRequired": not bool(access_token),
+        "onboardingRequired": True,
+    }
 
 
 def _runtime_config_snapshot() -> dict:
@@ -208,6 +260,8 @@ async def _current_session(authorization: str = Header("")) -> dict:
 
 @router.post("/login")
 async def login(body: LoginIn) -> dict:
+    if _using_supabase():
+        raise HTTPException(status_code=404, detail="Supabase 模式不提供演示登录")
     try:
         return {"ok": True, **await _require_accounts().login_demo(**body.model_dump())}
     except ValueError as exc:
@@ -223,9 +277,27 @@ async def legacy_me(authorization: str = Header("")) -> dict:
     return {"ok": True, "session": session}
 
 
+@router.get("/config")
+async def auth_config() -> dict:
+    return _ok(
+        {
+            "provider": "supabase" if _using_supabase() else "local",
+            "emailConfirmation": _using_supabase(),
+            "phoneEnabled": not _using_supabase(),
+        }
+    )
+
+
 @router.post("/register/email")
 async def register_email(body: EmailRegisterIn, request: Request) -> dict:
     try:
+        if _using_supabase():
+            remote = await _external_auth.sign_up(
+                email=body.email,
+                password=body.password,
+                display_name=body.displayName,
+            )
+            return _ok(await _supabase_result(remote, display_name=body.displayName, is_new=True))
         data = await _require_accounts().register_email(
             email=body.email,
             password=body.password,
@@ -235,6 +307,8 @@ async def register_email(body: EmailRegisterIn, request: Request) -> dict:
             **_ctx(request),
         )
         return _ok(data)
+    except SupabaseAuthError as exc:
+        _raise_external(exc)
     except ValueError as exc:
         _raise(exc)
 
@@ -242,6 +316,9 @@ async def register_email(body: EmailRegisterIn, request: Request) -> dict:
 @router.post("/login/email")
 async def login_email(body: EmailLoginIn, request: Request) -> dict:
     try:
+        if _using_supabase():
+            remote = await _external_auth.sign_in(email=body.email, password=body.password)
+            return _ok(await _supabase_result(remote))
         data = await _require_accounts().login_email(
             email=body.email,
             password=body.password,
@@ -250,12 +327,16 @@ async def login_email(body: EmailLoginIn, request: Request) -> dict:
             **_ctx(request),
         )
         return _ok(data)
+    except SupabaseAuthError as exc:
+        _raise_external(exc)
     except ValueError as exc:
         _raise(exc)
 
 
 @router.post("/otp/sms/send")
 async def send_sms(body: SendSmsIn, request: Request) -> dict:
+    if _using_supabase():
+        raise HTTPException(status_code=404, detail={"code": "PHONE_DISABLED", "message": "MVP 暂仅支持邮箱登录"})
     try:
         return _ok(await _require_accounts().send_sms_code(phone=body.phone, purpose=body.purpose, **_ctx(request)))
     except ValueError as exc:
@@ -264,6 +345,8 @@ async def send_sms(body: SendSmsIn, request: Request) -> dict:
 
 @router.post("/login/phone-otp")
 async def login_phone_otp(body: PhoneOtpLoginIn, request: Request) -> dict:
+    if _using_supabase():
+        raise HTTPException(status_code=404, detail={"code": "PHONE_DISABLED", "message": "MVP 暂仅支持邮箱登录"})
     try:
         data = await _require_accounts().login_phone_otp(
             phone=body.phone,
@@ -280,7 +363,12 @@ async def login_phone_otp(body: PhoneOtpLoginIn, request: Request) -> dict:
 @router.post("/password/forgot")
 async def forgot_password(body: ForgotPasswordIn, request: Request) -> dict:
     try:
+        if _using_supabase():
+            await _external_auth.recover(body.email)
+            return _ok({"message": "如果邮箱存在，重置链接已发送"})
         return _ok(await _require_accounts().forgot_password(email=body.email, ip=_ctx(request)["ip"]))
+    except SupabaseAuthError as exc:
+        _raise_external(exc)
     except ValueError as exc:
         _raise(exc)
 
@@ -288,8 +376,13 @@ async def forgot_password(body: ForgotPasswordIn, request: Request) -> dict:
 @router.post("/password/reset")
 async def reset_password(body: ResetPasswordIn) -> dict:
     try:
+        if _using_supabase():
+            await _external_auth.update_password(body.token, body.newPassword)
+            return _ok()
         await _require_accounts().reset_password(token=body.token, new_password=body.newPassword)
         return _ok()
+    except SupabaseAuthError as exc:
+        _raise_external(exc)
     except ValueError as exc:
         _raise(exc)
 
@@ -297,7 +390,12 @@ async def reset_password(body: ResetPasswordIn) -> dict:
 @router.post("/token/refresh")
 async def refresh(body: RefreshIn, request: Request) -> dict:
     try:
+        if _using_supabase():
+            remote = await _external_auth.refresh(body.refreshToken)
+            return _ok(await _supabase_result(remote))
         return _ok(await _require_accounts().refresh(body.refreshToken, **_ctx(request)))
+    except SupabaseAuthError as exc:
+        _raise_external(exc)
     except ValueError as exc:
         _raise(exc)
 
@@ -305,6 +403,13 @@ async def refresh(body: RefreshIn, request: Request) -> dict:
 @router.post("/logout")
 async def logout(body: LogoutIn, authorization: str = Header("")) -> dict:
     token = authorization.replace("Bearer ", "").strip()
+    if _using_supabase():
+        if token:
+            try:
+                await _external_auth.logout(token, all_devices=body.allDevices)
+            except SupabaseAuthError as exc:
+                _raise_external(exc)
+        return _ok()
     sess = await _require_accounts().session(token)
     await _require_accounts().logout(
         refresh_token=body.refreshToken,
@@ -321,6 +426,8 @@ async def current_user(session: dict = Depends(_current_session)) -> dict:
 
 @me_router.post("/bind/email")
 async def bind_email(body: BindEmailIn, session: dict = Depends(_current_session)) -> dict:
+    if session.get("auth_provider") == "supabase":
+        raise HTTPException(status_code=409, detail={"code": "MANAGED_IDENTITY", "message": "邮箱由 Supabase Auth 管理"})
     try:
         return _ok(await _require_accounts().bind_email(user_id=int(session["user_id"]), email=body.email, password=body.password))
     except ValueError as exc:
@@ -466,6 +573,8 @@ async def admin_activate_api_config(config_id: int, session: dict = Depends(_cur
 
 
 def _require_admin(session: dict) -> None:
-    # Current product only has parent/elder roles; parent is treated as family admin.
-    if session.get("role") != "parent":
+    # Supabase 模式的系统管理员必须由 app_metadata.system_role=admin 授权。
+    # local 模式仍保留 parent 兼家庭管理员，用于离线演示和旧测试。
+    allowed = bool(session.get("is_admin")) if session.get("auth_provider") == "supabase" else session.get("role") == "parent"
+    if not allowed:
         raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "无后台权限"})

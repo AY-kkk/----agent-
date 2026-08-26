@@ -131,6 +131,11 @@
       font-size: 14px;
       line-height: 1.45;
     }
+    .error.success {
+      display: block;
+      background: #ecf8f1;
+      color: #23714a;
+    }
     .helper {
       color: var(--color-sub);
       font-size: 13px;
@@ -149,7 +154,7 @@
   <main class="auth-shell">
     <section class="brand">
       <h1>登录小暖</h1>
-      <p class="sub">邮箱和手机号选一个填写即可。邮箱使用密码，手机号使用验证码。</p>
+      <p class="sub" id="auth-subtitle">邮箱和手机号选一个填写即可。邮箱使用密码，手机号使用验证码。</p>
     </section>
 
     <section class="panel">
@@ -194,6 +199,9 @@
         <span id="switch-text">没有邮箱账号？</span>
         <button class="link-btn" type="button" id="switch-mode">创建账号</button>
       </p>
+      <p class="switch" id="forgot-row" hidden>
+        <button class="link-btn" type="button" id="forgot-password">忘记密码？</button>
+      </p>
 
       <p class="helper" id="helper">填写一个邮箱或手机号后，小暖会自动选择合适的登录方式。</p>
     </section>
@@ -213,6 +221,10 @@
     const switchText = document.getElementById("switch-text");
     const switchMode = document.getElementById("switch-mode");
     const sendCode = document.getElementById("send-code");
+    const forgotRow = document.getElementById("forgot-row");
+    const forgotPassword = document.getElementById("forgot-password");
+    let authProvider = "local";
+    let phoneEnabled = true;
     let emailRegister = false;
     let countdown = 0;
     let timer = null;
@@ -224,8 +236,14 @@
       return /^\+?\d[\d\s\-()]{7,20}$/.test(value);
     }
     function showError(message) {
+      errorBox.classList.remove("success");
       errorBox.textContent = message || "";
       errorBox.style.display = message ? "block" : "none";
+    }
+    function showSuccess(message) {
+      errorBox.textContent = message;
+      errorBox.classList.add("success");
+      errorBox.style.display = "block";
     }
     function accountType() {
       const value = account.value.trim();
@@ -239,6 +257,7 @@
       emailArea.classList.toggle("hidden", type !== "email");
       phoneArea.classList.toggle("hidden", type !== "phone");
       emailSwitch.hidden = type !== "email";
+      forgotRow.hidden = type !== "email" || emailRegister;
       nameRow.classList.toggle("hidden", !emailRegister);
       if (type === "email") {
         kind.textContent = "邮箱";
@@ -251,13 +270,15 @@
         kind.textContent = "手机号";
         title.textContent = "手机号验证码登录";
         submitBtn.textContent = "登录 / 注册";
-        helper.textContent = "手机号验证码登录是注册登录一体化：未注册手机号会自动创建账号。";
+        helper.textContent = phoneEnabled ? "手机号验证码登录是注册登录一体化：未注册手机号会自动创建账号。" : "Supabase MVP 暂仅支持邮箱注册与登录。";
+        submitBtn.disabled = !phoneEnabled;
       } else {
         kind.textContent = "邮箱或手机号";
         title.textContent = "输入账号";
         submitBtn.textContent = "继续";
         helper.textContent = "填写一个邮箱或手机号后，小暖会自动选择合适的登录方式。";
       }
+      if (type !== "phone") submitBtn.disabled = false;
     }
     async function api(path, body) {
       const res = await fetch(`/api/${path}`, {
@@ -273,11 +294,28 @@
       return json.data || {};
     }
     function saveLogin(data) {
+      if (data.emailConfirmationRequired || !data.accessToken) {
+        emailRegister = false;
+        render();
+        showSuccess("验证邮件已发送，请前往邮箱点击链接后再登录。");
+        return;
+      }
       localStorage.setItem("xiaonuan_session_token", data.accessToken || data.token);
       localStorage.setItem("xiaonuan_refresh_token", data.refreshToken || "");
       localStorage.setItem("xiaonuan_account_role", "parent");
       location.href = "./parent/";
     }
+
+    forgotPassword.addEventListener("click", async () => {
+      const email = account.value.trim();
+      if (!isEmail(email)) return showError("请先填写有效邮箱");
+      try {
+        await api("auth/password/forgot", { email });
+        showSuccess("如果邮箱已注册，重置密码链接已发送。");
+      } catch (error) {
+        showError(error.message);
+      }
+    });
 
     account.addEventListener("input", () => {
       emailRegister = false;
@@ -336,6 +374,19 @@
         showError(error.message);
       }
     });
+    fetch("/api/auth/config")
+      .then((res) => res.json())
+      .then((json) => {
+        const data = json.data || {};
+        authProvider = data.provider || "local";
+        phoneEnabled = data.phoneEnabled !== false;
+        if (authProvider === "supabase") {
+          document.getElementById("auth-subtitle").textContent = "使用邮箱注册，完成邮件验证后即可登录。";
+          account.placeholder = "you@example.com";
+        }
+        render();
+      })
+      .catch(() => render());
     render();
   </script>
 </body>

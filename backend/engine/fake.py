@@ -135,8 +135,8 @@ def _extract_memory_hint(system_prompt: str) -> str:
     """
     if not system_prompt:
         return ""
-    # 生活记忆块：形如「- 老人提到膝盖疼」
-    for marker in ("【最近聊到的事", "【需要特别记住"):
+    # 生活记忆块：形如「- 老人提到膝盖疼」。兼容当前上下文标题和旧版标题。
+    for marker in ("【生活记忆", "【重点事项", "【最近聊到的事", "【需要特别记住"):
         idx = system_prompt.find(marker)
         if idx == -1:
             continue

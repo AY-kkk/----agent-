@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>小暖 · 邮箱验证</title>
+  <link rel="stylesheet" href="./shared/theme.css" />
+  <style>
+    body { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--color-bg); }
+    main { width: min(460px, 100%); padding: 30px; border-radius: 24px; background: #fff; box-shadow: var(--shadow-card); }
+    h1 { margin: 0 0 12px; }
+    p { color: var(--color-sub); line-height: 1.7; }
+    form { display: grid; gap: 14px; margin-top: 20px; }
+    input { width: 100%; box-sizing: border-box; padding: 13px; border: 1px solid var(--color-line); border-radius: 12px; }
+    button, a { display: inline-block; padding: 12px 18px; border: 0; border-radius: 999px; background: var(--color-primary); color: #fff; text-decoration: none; cursor: pointer; }
+    .error { color: var(--color-danger); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title">正在完成邮箱验证…</h1>
+    <p id="message">请稍候。</p>
+    <form id="reset-form" hidden>
+      <input id="new-password" type="password" minlength="8" maxlength="128" placeholder="输入新密码（至少 8 位）" required />
+      <button type="submit">更新密码</button>
+    </form>
+    <a id="login-link" href="./auth.html" hidden>返回登录</a>
+  </main>
+  <script>
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const query = new URLSearchParams(location.search);
+    const accessToken = hash.get("access_token") || query.get("access_token") || "";
+    const refreshToken = hash.get("refresh_token") || query.get("refresh_token") || "";
+    const type = hash.get("type") || query.get("type") || "";
+    const error = hash.get("error_description") || query.get("error_description") || "";
+    const title = document.getElementById("title");
+    const message = document.getElementById("message");
+    const loginLink = document.getElementById("login-link");
+    const resetForm = document.getElementById("reset-form");
+
+    if (error) {
+      title.textContent = "链接已失效";
+      message.textContent = error;
+      message.className = "error";
+      loginLink.hidden = false;
+    } else if (type === "recovery" && accessToken) {
+      title.textContent = "设置新密码";
+      message.textContent = "请输入新密码。修改成功后需重新登录。";
+      resetForm.hidden = false;
+    } else if (accessToken) {
+      localStorage.setItem("xiaonuan_session_token", accessToken);
+      localStorage.setItem("xiaonuan_refresh_token", refreshToken);
+      localStorage.setItem("xiaonuan_account_role", "parent");
+      title.textContent = "邮箱验证成功";
+      message.textContent = "账号已激活，正在返回小暖…";
+      setTimeout(() => { location.href = "./parent/"; }, 800);
+    } else {
+      title.textContent = "请返回登录";
+      message.textContent = "验证链接未包含可用的登录信息。";
+      loginLink.hidden = false;
+    }
+
+    resetForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const newPassword = document.getElementById("new-password").value;
+      const response = await fetch("/api/auth/password/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: accessToken, newPassword }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        message.textContent = data.detail?.message || "密码更新失败";
+        message.className = "error";
+        return;
+      }
+      resetForm.hidden = true;
+      title.textContent = "密码已更新";
+      message.textContent = "请使用新密码重新登录。";
+      loginLink.hidden = false;
+    });
+  </script>
+</body>
+</html>

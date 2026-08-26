@@ -3,7 +3,9 @@
 #
 # 用法：
 #   ./run.sh              # 零凭证 fake 模式，直接跑通整条链路（推荐首次体验）
-#   ./run.sh --real       # 接真实火山语音（需先在 .env 填 VOLC_*）
+#   ./run.sh --real       # 接真实阿里 Qwen-Audio（等同 --alibaba）
+#   ./run.sh --alibaba    # 接真实阿里 Qwen-Audio（需 DASHSCOPE_API_KEY）
+#   ./run.sh --volc       # 使用保留的火山 Seeduplex 回退链路
 #
 # 即填即用：fake 模式无需任何 API 凭证即可启动；接真实语音只需填 .env 的 VOLC_*。
 set -euo pipefail
@@ -16,9 +18,10 @@ ENGINE="fake"   # 默认零凭证模式
 
 for arg in "$@"; do
   case "$arg" in
-    --real) ENGINE="seeduplex" ;;
+    --real|--alibaba) ENGINE="alibaba" ;;
+    --volc) ENGINE="seeduplex" ;;
     --fake) ENGINE="fake" ;;
-    *) echo "未知参数：$arg（可用 --real / --fake）"; exit 1 ;;
+    *) echo "未知参数：$arg（可用 --real / --alibaba / --volc / --fake）"; exit 1 ;;
   esac
 done
 
@@ -42,7 +45,7 @@ pip install -q -r backend/requirements.txt
 # 4. 准备 .env（首次从模板复制）
 if [ ! -f ".env" ]; then
   echo "📝 未发现 .env，已从 .env.example 复制一份。"
-  echo "   fake 模式无需改动即可运行；接真实语音请填入 VOLC_* 后用 ./run.sh --real"
+  echo "   fake 模式无需改动；接阿里请填 DASHSCOPE_API_KEY 后用 ./run.sh --real"
   cp .env.example .env
 fi
 
@@ -57,9 +60,5 @@ echo "   子女端：http://127.0.0.1:${PORT}/parent/"
 echo "   健康检查：http://127.0.0.1:${PORT}/healthz"
 echo ""
 
-# fake 模式覆盖 VOICE_ENGINE，不依赖 .env 里的设置；真实模式沿用 .env。
-if [ "$ENGINE" = "fake" ]; then
-  VOICE_ENGINE=fake exec "$VENV/bin/python" -m backend.server
-else
-  exec "$VENV/bin/python" -m backend.server
-fi
+# 命令行选择始终覆盖 .env，避免凭证齐全时误连另一家供应商。
+VOICE_ENGINE="$ENGINE" exec "$VENV/bin/python" -m backend.server

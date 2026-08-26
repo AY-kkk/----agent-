@@ -15,7 +15,7 @@ import os
 import re
 import secrets
 import time
-from typing import Optional
+from typing import Any, Optional
 
 import aiosqlite
 
@@ -76,6 +76,20 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
 CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS external_auth_identities (
+    provider      TEXT NOT NULL,
+    subject       TEXT NOT NULL,
+    user_id       INTEGER NOT NULL,
+    email         TEXT NOT NULL DEFAULT '',
+    created_at    REAL NOT NULL,
+    updated_at    REAL NOT NULL,
+    PRIMARY KEY (provider, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_external_auth_user_provider
+ON external_auth_identities(user_id, provider);
+CREATE INDEX IF NOT EXISTS idx_external_auth_email
+ON external_auth_identities(provider, email);
 
 CREATE TABLE IF NOT EXISTS user_credentials (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -193,6 +207,11 @@ class AccountStore:
     def __init__(self, db_path: str) -> None:
         self._db_path = db_path
         self._secret = os.getenv("AUTH_TOKEN_SECRET", "xiaonuan-dev-auth-secret")
+        self._external_auth: Any = None
+
+    def bind_external_auth(self, external_auth: Any) -> None:
+        """Attach a hosted identity verifier without coupling the store to an SDK."""
+        self._external_auth = external_auth
 
     async def ensure_schema(self) -> None:
         async with aiosqlite.connect(self._db_path) as db:
@@ -242,6 +261,10 @@ class AccountStore:
     async def session(self, token: str) -> Optional[dict]:
         if not token:
             return None
+        # 切到托管身份源后不再接受历史本地 JWT/演示 session，避免迁移旁路。
+        if self._external_auth is not None:
+            claims = await self._external_auth.verify_access_token(token)
+            return await self.session_from_external_claims(claims, token=token) if claims else None
         jwt_session = await self._session_from_access_token(token)
         if jwt_session:
             return jwt_session
@@ -262,9 +285,116 @@ class AccountStore:
                 return None
             return data
 
+    async def sync_external_user(
+        self,
+        *,
+        provider: str,
+        subject: str,
+        email: str = "",
+        display_name: str = "",
+        email_verified: bool = True,
+    ) -> dict:
+        """Map a hosted identity to the existing business user without granting family access."""
+        provider = (provider or "").strip().lower()
+        subject = (subject or "").strip()
+        email = _normalize_email(email) if email else ""
+        if not provider or not subject:
+            raise ValueError("VALIDATION_ERROR")
+        now = time.time()
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT user_id FROM external_auth_identities WHERE provider=? AND subject=?",
+                (provider, subject),
+            )
+            identity = await cur.fetchone()
+            if identity:
+                user_id = int(identity["user_id"])
+                await db.execute(
+                    "UPDATE external_auth_identities SET email=?, updated_at=? WHERE provider=? AND subject=?",
+                    (email, now, provider, subject),
+                )
+            else:
+                local_credential = await _credential_by_identifier(db, "email", email) if email else None
+                if local_credential:
+                    user_id = int(local_credential["user_id"])
+                else:
+                    cur = await db.execute(
+                        "INSERT INTO users(display_name, status, register_source, created_at, updated_at) "
+                        "VALUES(?,?,?,?,?)",
+                        ((display_name or "").strip()[:80], "active", provider, now, now),
+                    )
+                    user_id = int(cur.lastrowid)
+                await db.execute(
+                    "INSERT INTO external_auth_identities(provider, subject, user_id, email, created_at, updated_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (provider, subject, user_id, email, now, now),
+                )
+            if display_name:
+                await db.execute(
+                    "UPDATE users SET display_name=CASE WHEN display_name='' THEN ? ELSE display_name END, updated_at=? WHERE id=?",
+                    (display_name.strip()[:80], now, user_id),
+                )
+            if email:
+                credential = await _credential_by_user_provider(db, user_id, "email")
+                verified_at = now if email_verified else None
+                if credential:
+                    await db.execute(
+                        "UPDATE user_credentials SET identifier=?, verified_at=COALESCE(verified_at, ?), updated_at=? WHERE id=?",
+                        (email, verified_at, now, credential["id"]),
+                    )
+                else:
+                    await db.execute(
+                        "INSERT INTO user_credentials(user_id, provider, identifier, verified_at, created_at, updated_at) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (user_id, "email", email, verified_at, now, now),
+                    )
+            await db.commit()
+        return await self.current_user(user_id)
+
+    async def session_from_external_claims(self, claims: dict, *, token: str = "") -> Optional[dict]:
+        subject = str(claims.get("sub") or "")
+        if not subject:
+            return None
+        metadata = claims.get("user_metadata") or {}
+        user = await self.sync_external_user(
+            provider="supabase",
+            subject=subject,
+            email=str(claims.get("email") or ""),
+            display_name=str(metadata.get("display_name") or metadata.get("name") or ""),
+            email_verified=True,
+        )
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT family_id, elder_id, role FROM user_bindings "
+                "WHERE user_id=? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1",
+                (user["id"],),
+            )
+            binding = await cur.fetchone()
+        app_metadata = claims.get("app_metadata") or {}
+        return {
+            "token": token,
+            "user_id": user["id"],
+            "family_id": binding["family_id"] if binding else "",
+            "elder_id": binding["elder_id"] if binding else "",
+            "role": binding["role"] if binding else "unbound",
+            "is_admin": app_metadata.get("system_role") == "admin",
+            "auth_provider": "supabase",
+            "token_type": "access",
+            "expires_at": claims.get("exp"),
+            "display_name": user.get("display_name") or "用户",
+        }
+
     async def allowed(self, token: str, *, elder_id: str, required_role: str) -> bool:
         sess = await self.session(token)
-        if not sess or sess["elder_id"] != elder_id:
+        if not sess:
+            return False
+        if sess.get("auth_provider") == "supabase":
+            return await self._binding_allowed_for_user(
+                int(sess["user_id"]), elder_id=elder_id, required_role=required_role
+            )
+        if sess["elder_id"] != elder_id:
             return False
         role = sess["role"]
         if sess.get("token_type") == "access":
@@ -897,6 +1027,22 @@ class AccountStore:
             cur = await db.execute(
                 "SELECT 1 FROM user_bindings WHERE user_id=? AND elder_id=? AND role=? AND deleted_at IS NULL LIMIT 1",
                 (user_id, elder_id, role),
+            )
+            return await cur.fetchone() is not None
+
+    async def _binding_allowed_for_user(self, user_id: int, *, elder_id: str, required_role: str) -> bool:
+        if required_role == "parent":
+            allowed_roles = ("parent",)
+        elif required_role == "elder":
+            allowed_roles = ("parent", "elder")
+        else:
+            return False
+        placeholders = ",".join("?" for _ in allowed_roles)
+        async with aiosqlite.connect(self._db_path) as db:
+            cur = await db.execute(
+                f"SELECT 1 FROM user_bindings WHERE user_id=? AND elder_id=? "
+                f"AND role IN ({placeholders}) AND deleted_at IS NULL LIMIT 1",
+                (user_id, elder_id, *allowed_roles),
             )
             return await cur.fetchone() is not None
 
