@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>小暖 · 药事导购</title>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="./pharmacy.css" />
+</head>
+<body>
+  <main class="screen pharmacy-screen">
+    <header class="pharmacy-head">
+      <a class="back-link" href="./index.html" aria-label="返回通话首页">‹</a>
+      <div>
+        <div class="eyebrow">小暖 · 安全药事服务</div>
+        <h1 id="pharmacy-heading">药事导购</h1>
+      </div>
+      <span class="safe-badge" id="safety-status">安全模式</span>
+    </header>
+
+    <section class="pharmacy-hero" aria-label="药事服务说明">
+      <h2>先听懂，再帮你买</h2>
+      <p>我会先确认药名和规格。当前支持常用药补购与安全拦截；遇到危险情况先就医，处方药会转给执业药师审核。</p>
+      <div class="trust-row">
+        <span class="trust-chip">循证优先</span>
+        <span class="trust-chip">不替代医生</span>
+        <span class="trust-chip">全程可追溯</span>
+      </div>
+    </section>
+
+    <span class="section-label">你可以这样说</span>
+    <div class="quick-list" aria-label="常用药事问题">
+      <button class="quick-btn" type="button" data-query="我的常用药快吃完了，想补购">补购常用药</button>
+      <button class="quick-btn" type="button" data-query="我想确认药品信息">确认药品信息</button>
+      <button class="quick-btn" type="button" data-query="我胸痛而且喘不上气">我不舒服</button>
+    </div>
+
+    <section class="chat-card" aria-label="药事对话">
+      <div class="chat-log" id="chat-log" aria-live="polite">
+        <div class="bubble assistant"><small>小暖药师助手</small>您好，我可以帮您确认常用药、查看用法，或在安全范围内协助补购。</div>
+      </div>
+      <form class="composer" id="medicine-form">
+        <input id="medicine-input" autocomplete="off" maxlength="240" placeholder="说说您想了解的药…" aria-label="输入药事问题" />
+        <button class="round-action voice-btn" id="voice-btn" type="button" aria-label="语音输入">⌕</button>
+        <button class="round-action send-btn" id="send-btn" type="submit" aria-label="发送">↑</button>
+      </form>
+      <p class="session-status" id="session-status">点击发送后开始安全药事会话</p>
+    </section>
+
+    <section class="result-panel" id="product-panel" hidden aria-label="药品候选">
+      <div class="panel-title">为您找到的药品</div>
+      <div class="product-list" id="product-list"></div>
+    </section>
+
+    <section class="result-panel" id="cart-panel" hidden aria-label="购物车确认">
+      <div class="cart-card">
+        <div class="panel-title">购物车确认</div>
+        <p id="cart-summary"></p>
+        <div class="cart-actions">
+          <button class="cart-btn" id="cart-confirm" type="button">确认后去下单</button>
+          <button class="cart-btn secondary" id="cart-cancel" type="button">先不买</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="safety-note" id="safety-note">
+      <span aria-hidden="true">🛡</span>
+      <span><strong>安全提醒：</strong>这里提供用药科普和受控导购，不做诊断、不擅自改药。出现胸痛、呼吸困难、意识异常或疑似过量，请立即拨打 120。</span>
+    </div>
+
+    <nav class="tabbar pharmacy-nav" id="pharmacy-nav" aria-label="主导航">
+      <a class="tab" href="./index.html"><span aria-hidden="true">☎</span><span>通话</span></a>
+      <a class="tab active" href="./pharmacy.html"><span aria-hidden="true">✚</span><span>药事导购</span></a>
+      <a class="tab" href="./memories.html"><span aria-hidden="true">♡</span><span>关心我的事</span></a>
+      <a class="tab" href="../index.html?pick=1"><span aria-hidden="true">⇄</span><span>切换身份</span></a>
+    </nav>
+  </main>
+  <div class="toast" id="toast"></div>
+  <script src="./config.js"></script>
+  <script type="module" src="./pharmacy.js"></script>
+</body>
+</html>
