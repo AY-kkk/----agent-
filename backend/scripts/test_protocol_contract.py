@@ -28,6 +28,12 @@ DOWNSTREAM_TYPES = {"barge_in", "text", "status"}
 # docs/protocol.md §3 上行控制帧（客户端 -> 后端）
 UPSTREAM_TYPES = {"hangup"}
 
+# docs/protocol.md §7 药事受控语音会话帧集合（/ws/pharmacy）。
+PHARMACY_DOWNSTREAM_TYPES = {
+    "status", "ask_confirmation", "blocked", "product_cards", "handoff", "cart_confirmation",
+}
+PHARMACY_UPSTREAM_TYPES = {"user_transcript", "hangup"}
+
 _MANAGER = Path(__file__).resolve().parent.parent / "session" / "manager.py"
 
 # 下行：后端组装并下发的帧，形如 json.dumps({"type": "barge_in"...})
@@ -71,9 +77,34 @@ def test_contract() -> None:
     )
 
 
+def test_pharmacy_contract() -> None:
+    """药事帧：voice_session.py 声明的集合必须与 docs/protocol.md §7 一致。"""
+    from backend.pharmacy import voice_session as vs
+
+    _check(
+        "药事下行 type 与文档一致",
+        set(vs.PHARMACY_DOWNSTREAM_TYPES) == PHARMACY_DOWNSTREAM_TYPES,
+        f"差异: {set(vs.PHARMACY_DOWNSTREAM_TYPES) ^ PHARMACY_DOWNSTREAM_TYPES}",
+    )
+    _check(
+        "药事上行 type 与文档一致",
+        set(vs.PHARMACY_UPSTREAM_TYPES) == PHARMACY_UPSTREAM_TYPES,
+        f"差异: {set(vs.PHARMACY_UPSTREAM_TYPES) ^ PHARMACY_UPSTREAM_TYPES}",
+    )
+    # 下行帧集合必须恰好覆盖编排器所有 TurnResult 类型（+ 连接状态帧）。
+    from backend.pharmacy.orchestrator import _ALLOWED_TYPES
+
+    _check(
+        "药事下行 type 覆盖全部 TurnResult 类型",
+        set(_ALLOWED_TYPES) <= set(vs.PHARMACY_DOWNSTREAM_TYPES),
+        f"缺失: {set(_ALLOWED_TYPES) - set(vs.PHARMACY_DOWNSTREAM_TYPES)}",
+    )
+
+
 def main() -> None:
     test_contract()
-    print("\n控制帧契约测试通过 ✅  （manager.py 与 docs/protocol.md 一致）")
+    test_pharmacy_contract()
+    print("\n控制帧契约测试通过 ✅  （manager.py / voice_session.py 与 docs/protocol.md 一致）")
 
 
 if __name__ == "__main__":

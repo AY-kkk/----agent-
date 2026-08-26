@@ -28,6 +28,11 @@ from .usage import UsageStore
 from .character import CharacterService, CharacterStore
 from .care import CareStore, ElderCareService
 from .distillation import TrajectoryExporter
+from .pharmacy.commerce import CommerceService
+from .pharmacy.medication_store import MedicationStore
+from .pharmacy.orchestrator import PharmacyOrchestrator
+from .pharmacy.safety import SafetyGate
+from .pharmacy.voice_session import PharmacyVoiceSession
 from .voice import VoiceService, VoiceStore
 from .voice.providers import VolcVoiceCloneProvider
 from .api import auth as auth_api
@@ -36,6 +41,7 @@ from .api import elder as elder_api
 from .api import character as character_api
 from .session.manager import ConversationSession
 from .session.store import SessionEventStore
+from .supabase_auth import SupabaseAuthClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("gateway")
@@ -58,6 +64,10 @@ class AppContainer:
     session_events: SessionEventStore
     jobs: BackgroundJobService
     trajectory_exporter: TrajectoryExporter
+    pharmacy_medications: MedicationStore
+    pharmacy_safety: SafetyGate
+    pharmacy_commerce: CommerceService
+    pharmacy_orchestrator: PharmacyOrchestrator
 
 
 def build_container(config: AppConfig | None = None) -> AppContainer:
@@ -82,6 +92,13 @@ def build_container(config: AppConfig | None = None) -> AppContainer:
     session_events = SessionEventStore(c.db_path)
     jobs = BackgroundJobService(c.db_path)
     trajectory_exporter = TrajectoryExporter()
+    # 药事链路：独立领域模块，首个闭环使用内存 Fake 商品与订单适配器。
+    pharmacy_medications = MedicationStore(c.db_path)
+    pharmacy_safety = SafetyGate()
+    pharmacy_commerce = CommerceService()
+    pharmacy_orchestrator = PharmacyOrchestrator(
+        pharmacy_safety, pharmacy_medications, pharmacy_commerce
+    )
     return AppContainer(
         cfg=c,
         account_store=account_store,
@@ -98,6 +115,10 @@ def build_container(config: AppConfig | None = None) -> AppContainer:
         session_events=session_events,
         jobs=jobs,
         trajectory_exporter=trajectory_exporter,
+        pharmacy_medications=pharmacy_medications,
+        pharmacy_safety=pharmacy_safety,
+        pharmacy_commerce=pharmacy_commerce,
+        pharmacy_orchestrator=pharmacy_orchestrator,
     )
 
 
@@ -112,6 +133,15 @@ cfg = load_config()
 app = FastAPI(title="老年陪伴语音 Agent 后端")
 _container = build_container(cfg)
 _account_store = _container.account_store
+_supabase_auth = None
+if cfg.auth_provider == "supabase":
+    _supabase_auth = SupabaseAuthClient(
+        cfg.supabase_url,
+        cfg.supabase_publishable_key,
+        cfg.supabase_email_redirect_url,
+    )
+    _account_store.bind_external_auth(_supabase_auth)
+_auth_required = cfg.auth_required or cfg.auth_provider == "supabase"
 
 # 前后端分离部署时放行跨域（CORS_ALLOW_ORIGINS 配置；留空=同源托管，不挂中间件最安全）
 if cfg.cors_origins:
@@ -125,8 +155,9 @@ if cfg.cors_origins:
 
 app.add_middleware(
     FamilyAuthMiddleware,
-    required=cfg.auth_required,
-    token=cfg.family_api_token,
+    required=_auth_required,
+    # 托管认证模式禁用历史静态家庭 token 旁路。
+    token=cfg.family_api_token if cfg.auth_provider != "supabase" else "",
     account_store=_account_store,
 )
 
@@ -143,7 +174,9 @@ _voice = _container.voice
 _session_events = _container.session_events
 _jobs = _container.jobs
 _trajectory_exporter = _container.trajectory_exporter
-auth_api.bind(_account_store, _usage_store, cfg)
+_pharmacy_medications = _container.pharmacy_medications
+_pharmacy_orchestrator = _container.pharmacy_orchestrator
+auth_api.bind(_account_store, _usage_store, cfg, _supabase_auth)
 parent_api.bind(_memory_store, _signals, _usage_store, cfg.ark_price_per_mtoken, _character, _voice, _care)
 elder_api.bind(_memory_store, _character, _care)
 character_api.bind(_character)
@@ -163,6 +196,14 @@ def _probe_volc_ready() -> bool:
         return False
 
 
+def _probe_alibaba_ready() -> bool:
+    """探测阿里 Qwen-Audio API Key 是否就绪。"""
+    try:
+        return bool(cfg.alibaba.api_key)
+    except RuntimeError:
+        return False
+
+
 @app.on_event("startup")
 async def _init_db() -> None:
     await _account_store.ensure_schema()
@@ -174,16 +215,26 @@ async def _init_db() -> None:
     await _voice_store.ensure_schema()
     await _session_events.ensure_schema()
     await _jobs.ensure_schema()
+    await _pharmacy_medications.ensure_schema()
 
 
 @app.on_event("startup")
 async def _check_credentials() -> None:
-    """凭证 fail-fast：启动时尽早暴露 seeduplex 缺凭证问题，但不崩进程，
-    以便 /healthz 仍可访问、供运维定位（volc_ready=false）。"""
+    """凭证 fail-fast：尽早暴露真实语音引擎缺凭证问题，但不崩进程。"""
+    if cfg.engine in {"alibaba", "qwen_audio"} and not _probe_alibaba_ready():
+        logger.error(
+            "引擎=alibaba 但缺少 DASHSCOPE_API_KEY（或 ALIBABA_API_KEY），"
+            "Qwen-Audio 语音链路将无法建连；/healthz 将标记 alibaba_ready=false。"
+        )
     if cfg.engine == "seeduplex" and not _probe_volc_ready():
         logger.error(
             "引擎=seeduplex 但缺少火山语音凭证（VOLC_APP_ID / VOLC_ACCESS_TOKEN），"
             "语音链路将无法建连。请在根目录 .env 配置后重启；/healthz 将标记 volc_ready=false。"
+        )
+    if cfg.auth_provider == "supabase" and not (_supabase_auth and _supabase_auth.ready):
+        logger.error(
+            "AUTH_PROVIDER=supabase 但缺少 SUPABASE_URL 或 SUPABASE_PUBLISHABLE_KEY，"
+            "托管邮箱登录将不可用。"
         )
 
 
@@ -241,10 +292,15 @@ def _speaker_provider_for(elder_id: str):
 
 @app.websocket("/ws/elder/{elder_id}")
 async def elder_ws(ws: WebSocket, elder_id: str) -> None:
-    if cfg.auth_required:
+    if _auth_required:
         family_token = ws.query_params.get("family_token")
         session_token = ws.query_params.get("session_token")
-        allowed = family_token == cfg.family_api_token or await _account_store.allowed(
+        static_token_allowed = (
+            cfg.auth_provider != "supabase"
+            and bool(family_token)
+            and family_token == cfg.family_api_token
+        )
+        allowed = static_token_allowed or await _account_store.allowed(
             session_token or "", elder_id=elder_id, required_role="elder"
         )
         if not allowed:
@@ -322,26 +378,87 @@ async def elder_ws(ws: WebSocket, elder_id: str) -> None:
         )
 
 
+@app.websocket("/ws/pharmacy/{patient_id}")
+async def pharmacy_ws(ws: WebSocket, patient_id: str) -> None:
+    """受控药事语音会话：只接收最终用户转写文本帧，绝不把音频交给端到端模型。
+
+    与 /ws/elder 完全独立，不复用陪伴会话，也不共享其语音引擎。
+    """
+    if _auth_required:
+        family_token = ws.query_params.get("family_token")
+        session_token = ws.query_params.get("session_token")
+        static_token_allowed = (
+            cfg.auth_provider != "supabase"
+            and bool(family_token)
+            and family_token == cfg.family_api_token
+        )
+        allowed = static_token_allowed or await _account_store.allowed(
+            session_token or "", elder_id=patient_id, required_role="elder"
+        )
+        if not allowed:
+            await ws.close(code=1008)
+            return
+    await ws.accept()
+    session_id = uuid.uuid4().hex
+    await _session_events.log(patient_id, session_id, "pharmacy_ws_accepted")
+    logger.info("药事会话接入 patient_id=%s session_id=%s", patient_id, session_id)
+
+    async def client_send(msg: str) -> None:
+        await ws.send_text(msg)
+
+    session = PharmacyVoiceSession(
+        patient_id=patient_id,
+        session_id=session_id,
+        orchestrator=_pharmacy_orchestrator,
+        client_send=client_send,
+    )
+    await session.start()
+    try:
+        while True:
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            if (text := message.get("text")) is not None:
+                await session.handle_client_text(text)
+            # 二进制音频在药事链路被忽略：受控网关只允许发送最终转写文本。
+    except WebSocketDisconnect:
+        logger.info("药事会话断开 patient_id=%s", patient_id)
+    finally:
+        await _session_events.log(patient_id, session_id, "pharmacy_session_closed")
+
+
 @app.get("/healthz")
 async def healthz() -> dict:
-    """健康检查：除存活外，给出引擎与两套凭证的分项就绪状态，便于运维定位。
+    """健康检查：除存活外，给出实时语音与文本凭证的分项就绪状态。
 
+    alibaba_ready：Qwen-Audio 实时语音 API Key 是否就绪。
     volc_ready：语音链路凭证（VOLC_*）是否就绪，仅 seeduplex 引擎下有意义。
     ark_enabled：方舟文本链路是否启用（缺 key 时降级为规则，不影响存活）。
     """
+    alibaba_ready = _probe_alibaba_ready()
     volc_ready = _probe_volc_ready()
-    degraded = cfg.engine == "seeduplex" and not volc_ready
+    degraded = (
+        (cfg.engine in {"alibaba", "qwen_audio"} and not alibaba_ready)
+        or (cfg.engine == "seeduplex" and not volc_ready)
+    )
     background_job_failures_24h = await _jobs.recent_failures()
     if background_job_failures_24h:
+        degraded = True
+    auth_ready = cfg.auth_provider != "supabase" or bool(_supabase_auth and _supabase_auth.ready)
+    if not auth_ready:
         degraded = True
     return {
         "status": "degraded" if degraded else "ok",
         "engine": cfg.engine,
+        "alibaba_ready": alibaba_ready,
         "volc_ready": volc_ready,
         "ark_enabled": cfg.ark.enabled,
-        "model": cfg.volc.model_version,
-        "speaker": cfg.volc.speaker,
-        "auth_required": cfg.auth_required,
+        "model": cfg.alibaba.model if cfg.engine in {"alibaba", "qwen_audio"} else cfg.volc.model_version,
+        "speaker": cfg.alibaba.voice if cfg.engine in {"alibaba", "qwen_audio"} else cfg.volc.speaker,
+        "auth_required": _auth_required,
+        "auth_provider": cfg.auth_provider,
+        "auth_ready": auth_ready,
+        "database_backend": "postgresql" if cfg.database_url else "sqlite",
         "session_events_enabled": True,
         "background_job_failures_24h": background_job_failures_24h,
         "last_background_job_failure": await _jobs.last_failure(),
