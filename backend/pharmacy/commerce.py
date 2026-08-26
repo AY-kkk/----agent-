@@ -47,6 +47,13 @@ def _default_products() -> list[ProductCandidate]:
             dosage_form="片剂", prescription_required=False, price_cents=1800,
             delivery_hours=1.0, title="二甲双胍片 0.5g（成分不符）",
         ),
+        # OTC 白名单商品：支撑“同品补购 → 购物车确认”的完整闭环。
+        ProductCandidate(
+            product_id="sku_otc_ibuprofen", generic_name="布洛芬缓释胶囊", strength="0.3g",
+            dosage_form="缓释胶囊", prescription_required=False, price_cents=1990,
+            delivery_hours=3.0, is_original_purchase=True, tag="original",
+            title="芬必得 布洛芬缓释胶囊 0.3g（原购）",
+        ),
     ]
 
 
