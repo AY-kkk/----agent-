@@ -28,11 +28,13 @@ from .usage import UsageStore
 from .character import CharacterService, CharacterStore
 from .care import CareStore, ElderCareService
 from .distillation import TrajectoryExporter
+from .pharmacy.audit import AuditStore
+from .pharmacy.buzz import BuzzPublisher, InMemoryBuzzPublisher
 from .pharmacy.commerce import CommerceService
 from .pharmacy.medication_store import MedicationStore
 from .pharmacy.orchestrator import PharmacyOrchestrator
 from .pharmacy.safety import SafetyGate
-from .pharmacy.voice_session import PharmacyVoiceSession
+from .pharmacy.voice_session import KNOWLEDGE_VERSION, PharmacyVoiceSession
 from .voice import VoiceService, VoiceStore
 from .voice.providers import VolcVoiceCloneProvider
 from .api import auth as auth_api
@@ -68,6 +70,9 @@ class AppContainer:
     pharmacy_safety: SafetyGate
     pharmacy_commerce: CommerceService
     pharmacy_orchestrator: PharmacyOrchestrator
+    pharmacy_audit: AuditStore
+    pharmacy_buzz: BuzzPublisher
+    pharmacy_care: ElderCareService
 
 
 def build_container(config: AppConfig | None = None) -> AppContainer:
@@ -99,6 +104,11 @@ def build_container(config: AppConfig | None = None) -> AppContainer:
     pharmacy_orchestrator = PharmacyOrchestrator(
         pharmacy_safety, pharmacy_medications, pharmacy_commerce
     )
+    pharmacy_audit = AuditStore(c.db_path)
+    # 默认本地内存 Buzz 发布器：无网络副作用，发布失败不放行被阻断的导购。
+    pharmacy_buzz = InMemoryBuzzPublisher()
+    # 交易关怀（下单回访）复用 CareStore，但独立注入 Buzz 发布器。
+    pharmacy_care = ElderCareService(memory_store, care_store, buzz_publisher=pharmacy_buzz)
     return AppContainer(
         cfg=c,
         account_store=account_store,
@@ -119,6 +129,9 @@ def build_container(config: AppConfig | None = None) -> AppContainer:
         pharmacy_safety=pharmacy_safety,
         pharmacy_commerce=pharmacy_commerce,
         pharmacy_orchestrator=pharmacy_orchestrator,
+        pharmacy_audit=pharmacy_audit,
+        pharmacy_buzz=pharmacy_buzz,
+        pharmacy_care=pharmacy_care,
     )
 
 
@@ -176,6 +189,10 @@ _jobs = _container.jobs
 _trajectory_exporter = _container.trajectory_exporter
 _pharmacy_medications = _container.pharmacy_medications
 _pharmacy_orchestrator = _container.pharmacy_orchestrator
+_pharmacy_commerce = _container.pharmacy_commerce
+_pharmacy_audit = _container.pharmacy_audit
+_pharmacy_buzz = _container.pharmacy_buzz
+_pharmacy_care = _container.pharmacy_care
 auth_api.bind(_account_store, _usage_store, cfg, _supabase_auth)
 parent_api.bind(_memory_store, _signals, _usage_store, cfg.ark_price_per_mtoken, _character, _voice, _care)
 elder_api.bind(_memory_store, _character, _care)
@@ -216,6 +233,7 @@ async def _init_db() -> None:
     await _session_events.ensure_schema()
     await _jobs.ensure_schema()
     await _pharmacy_medications.ensure_schema()
+    await _pharmacy_audit.ensure_schema()
 
 
 @app.on_event("startup")
@@ -411,6 +429,8 @@ async def pharmacy_ws(ws: WebSocket, patient_id: str) -> None:
         session_id=session_id,
         orchestrator=_pharmacy_orchestrator,
         client_send=client_send,
+        audit=_pharmacy_audit,
+        care=_pharmacy_care,
     )
     await session.start()
     try:
@@ -447,6 +467,17 @@ async def healthz() -> dict:
     auth_ready = cfg.auth_provider != "supabase" or bool(_supabase_auth and _supabase_auth.ready)
     if not auth_ready:
         degraded = True
+
+    # 药事就绪自检：安全闸门、药品知识、商品目录任一缺失都视为未就绪（fail-closed）。
+    pharmacy_safety_ready = _container.pharmacy_safety is not None
+    pharmacy_knowledge_ready = bool(KNOWLEDGE_VERSION)
+    pharmacy_commerce_ready = bool(_pharmacy_commerce.recommend_ready())
+    pharmacy_ready = (
+        pharmacy_safety_ready and pharmacy_knowledge_ready and pharmacy_commerce_ready
+    )
+    if not pharmacy_ready:
+        degraded = True
+
     return {
         "status": "degraded" if degraded else "ok",
         "engine": cfg.engine,
@@ -462,6 +493,10 @@ async def healthz() -> dict:
         "session_events_enabled": True,
         "background_job_failures_24h": background_job_failures_24h,
         "last_background_job_failure": await _jobs.last_failure(),
+        "pharmacy_ready": pharmacy_ready,
+        "pharmacy_knowledge_ready": pharmacy_knowledge_ready,
+        "pharmacy_commerce_ready": pharmacy_commerce_ready,
+        "pharmacy_buzz_health": _pharmacy_buzz.health(),
     }
 
 

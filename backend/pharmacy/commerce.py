@@ -84,6 +84,9 @@ class InMemoryCatalog:
                 return p
         return None
 
+    def size(self) -> int:
+        return len(self._products)
+
 
 class CommerceService:
     def __init__(self, catalog: Optional[InMemoryCatalog] = None) -> None:
@@ -138,3 +141,7 @@ class CommerceService:
 
     def carts_for(self, patient_id: str) -> list[dict]:
         return [c for c in self._carts if c["patient_id"] == patient_id]
+
+    def recommend_ready(self) -> bool:
+        """商品目录就绪自检：目录非空即视为可召回（健康检查用）。"""
+        return self._catalog.size() > 0

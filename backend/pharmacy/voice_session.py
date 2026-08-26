@@ -15,12 +15,18 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Awaitable, Callable, Optional
 
 from .models import ProductCandidate
 from .orchestrator import PharmacyOrchestrator, TurnResult
 
 logger = logging.getLogger(__name__)
+
+# 药品知识版本（MVP 内置白名单版本号，进入审计以满足“有证据可追溯”）。
+KNOWLEDGE_VERSION = "kb-mvp-2026.08"
+# 下单后回访触发延迟（秒）；MVP 固定 6 小时后回访服药与效果。
+_FOLLOWUP_DELAY_SECONDS = 6 * 3600
 
 ClientSend = Callable[[str], Awaitable[None]]
 
@@ -76,11 +82,19 @@ class PharmacyVoiceSession:
         session_id: str,
         orchestrator: PharmacyOrchestrator,
         client_send: ClientSend,
+        *,
+        audit=None,
+        care=None,
+        knowledge_version: str = KNOWLEDGE_VERSION,
     ) -> None:
         self._patient_id = patient_id
         self._session_id = session_id
         self._orchestrator = orchestrator
         self._client_send = client_send
+        # 可选协作方：审计与交易关怀（下单回访）。缺省 None = 纯会话，无副作用。
+        self._audit = audit
+        self._care = care
+        self._knowledge_version = knowledge_version
         self._closed = False
 
     async def start(self) -> None:
@@ -105,7 +119,38 @@ class PharmacyVoiceSession:
             self._patient_id, self._session_id, text
         )
         await self._send(turn_to_frame(result))
+        await self._record_side_effects(result)
         return result
+
+    async def _record_side_effects(self, result: TurnResult) -> None:
+        """脱敏审计每一轮决策；OTC 下单（cart_confirmation）时创建幂等回访任务。"""
+        if self._audit is not None:
+            refs: dict = {"knowledge_version": self._knowledge_version}
+            if result.products:
+                refs["product_ids"] = [p.product_id for p in result.products]
+            if result.cart:
+                refs["order_ref"] = result.cart.get("cart_id", "")
+            result_code = (
+                ",".join(result.reason_codes) if result.reason_codes else result.type
+            )
+            await self._audit.log(
+                result.decision_id,
+                self._patient_id,
+                f"turn_{result.type}",
+                refs,
+                result=result_code,
+            )
+        if result.type == "cart_confirmation" and self._care is not None and result.cart:
+            order_ref = result.cart.get("cart_id", "")
+            await self._care.create_pharmacy_followup(
+                self._patient_id,
+                order_ref=order_ref,
+                trigger_at=time.time() + _FOLLOWUP_DELAY_SECONDS,
+                kind="effect_review",
+                session_id=self._session_id,
+                decision_id=result.decision_id,
+                reference_ids=(order_ref,),
+            )
 
     @property
     def closed(self) -> bool:

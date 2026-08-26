@@ -67,6 +67,7 @@ class _SessionState:
     last_decision: Optional[SafetyDecision] = None
     last_products: tuple[ProductCandidate, ...] = ()
     last_drug: Optional[DrugConstraint] = None
+    cart: Optional[dict] = None  # 本会话已建购物车；重复确认返回同一车，保证下单幂等
 
 
 def _parse_strength(text: str) -> str:
@@ -184,10 +185,15 @@ class PharmacyOrchestrator:
                 drug=decision.drug_constraint,
                 message="这是处方药，需要执业药师审核处方后才能购买，我帮您转接药师。",
             )
-        product = state.last_products[0]
-        cart = self._commerce.create_cart(
-            decision.decision_id, patient_id, product.product_id, 1
-        )
+        # 购买意图轮次未走 recommend，需在建购物车前显式注册安全决定。
+        self._commerce.register_decision(decision)
+        # 同一会话重复确认返回同一购物车，避免重复下单与重复回访。
+        if state.cart is None:
+            product = state.last_products[0]
+            state.cart = self._commerce.create_cart(
+                decision.decision_id, patient_id, product.product_id, 1
+            )
+        cart = state.cart
         return TurnResult(
             type="cart_confirmation",
             decision_id=decision.decision_id,

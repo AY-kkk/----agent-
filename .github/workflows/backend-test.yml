@@ -39,3 +39,20 @@ jobs:
         run: python -m backend.scripts.test_protocol_contract
       - name: 底层协议编解码自测
         run: python -m backend.scripts.test_protocol
+      # ---- 药事导购链路（MVP 纵向闭环，全部离线 Fake 适配器） ----
+      - name: 药事领域契约
+        run: python -m backend.scripts.test_pharmacy_models
+      - name: 药事安全闸门（阻断项 · 高危默认阻断）
+        run: python -m backend.scripts.test_pharmacy_safety
+      - name: 用药档案与确认状态（阻断项 · 未确认不导购）
+        run: python -m backend.scripts.test_pharmacy_medication_store
+      - name: 受约束商品召回与购物车（阻断项 · 无决定不建车）
+        run: python -m backend.scripts.test_pharmacy_commerce
+      - name: 确定性药事编排器
+        run: python -m backend.scripts.test_pharmacy_orchestrator
+      - name: 受控药事语音会话与路由
+        run: python -m backend.scripts.test_pharmacy_voice_session
+      - name: 药事审计与主动回访（阻断项 · 脱敏 + 幂等）
+        run: python -m backend.scripts.test_pharmacy_audit_care
+      - name: 药事纵向闭环 E2E（阻断项 · 发布门禁）
+        run: python -m backend.scripts.test_pharmacy_e2e
